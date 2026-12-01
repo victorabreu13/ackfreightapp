@@ -2,12 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { canViewFinance } from "@/lib/access";
+import { canViewFinance, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shipmentsFromCsv } from "@/lib/guias/acct-import";
 import { recalcShipment } from "@/lib/guias/acct-service";
 import { planShipmentEdit, type EditInput } from "@/lib/guias/commission-edit";
+import { planManualCommission, type ManualCommissionInput } from "@/lib/guias/manual-commission";
 import { createInvoiceForGuia } from "@/lib/guias/invoice-service";
 
 function text(value: FormDataEntryValue | null): string {
@@ -79,6 +80,43 @@ export async function setClientPaid(formData: FormData) {
   revalidatePath("/guias/accounting");
   revalidatePath("/guias/commissions");
   redirect(returnTo.startsWith("/guias/") ? returnTo : "/guias/accounting");
+}
+
+/**
+ * Adds a commission by hand: a shipment of its own, with the profit the commission is taken from and the share of each person.
+ * The profit is kept as an other charge, so the totals add up and the commissions list shows it like any other. Only for administrators.
+ */
+export async function addManualCommission(input: ManualCommissionInput): Promise<{ ok: true } | { ok: false; error: string }> {
+  const user = await requireFinance();
+  // Only the administrators add commissions by hand.
+  if (!isAdmin(user)) return { ok: false, error: "Only the administrators can add a commission by hand." };
+  const [people, clients] = await Promise.all([prisma.acctPerson.findMany({ select: { name: true } }), prisma.acctClient.findMany({ select: { name: true } })]);
+  const plan = planManualCommission(input, people.map((person) => person.name), clients.map((client) => client.name));
+  if ("error" in plan) return { ok: false, error: plan.error };
+  const { shipment, splits } = plan;
+  await prisma.acctShipment.create({
+    data: {
+      date: day(shipment.date) as Date,
+      client: shipment.client,
+      awb: shipment.awb,
+      airline: "",
+      dest: "",
+      invoiceNo: shipment.invoiceNo,
+      clientPaid: shipment.clientPaid,
+      clientPaidDate: shipment.clientPaid ? day(shipment.date) : null,
+      otherSold: shipment.profit,
+      invoiced: shipment.profit,
+      costTotal: 0,
+      profit: shipment.profit,
+      note: shipment.note,
+      source: "manual",
+      manualFields: "otherSold",
+      splits: { create: splits.map((split) => ({ payee: split.payee, pct: split.pct })) },
+    },
+  });
+  revalidatePath("/guias/commissions");
+  revalidatePath("/guias/accounting");
+  return { ok: true };
 }
 
 /**

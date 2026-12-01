@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { AddCommission } from "@/components/add-commission";
 import { CommissionRow } from "@/components/commission-row";
 import { GuiaEyebrow } from "@/components/guia-eyebrow";
 import { SelectAll } from "@/components/select-all";
 import { Button } from "@/components/ui/button";
-import { canViewFinance } from "@/lib/access";
+import { canViewFinance, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shortDate, usd } from "@/lib/guias/acct-format";
@@ -28,6 +29,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
 
   const people = await prisma.acctPerson.findMany({ where: { houseShare: false }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   const houses = (await prisma.acctPerson.findMany({ where: { houseShare: true }, select: { name: true } })).map((person) => person.name);
+  const clientNames = isAdmin(user) ? (await prisma.acctClient.findMany({ select: { name: true }, orderBy: { name: "asc" } })).map((client) => client.name) : [];
   const wanted = one(params, "person") ?? "";
   const person = people.find((item) => item.name === wanted) ?? people[0] ?? null;
 
@@ -100,6 +102,8 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
               Filter
             </Button>
           </form>
+
+          {isAdmin(user) ? <AddCommission people={people.map((item) => item.name)} clients={clientNames} defaultPerson={person.name} /> : null}
 
           <form id="commission-form" action={markCommissions} className="space-y-3">
             <input type="hidden" name="person" value={person.name} />
