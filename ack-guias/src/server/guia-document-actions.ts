@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageGuias, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
+import { printMoment } from "@/lib/awb/issue-date";
 import { prisma } from "@/lib/db";
 import { loadCompany } from "@/lib/guias/company";
 import { backupStoredDocument, guiaAwbFolder, importGuiaPdf, parseImport, publishRenderedPdf } from "@/lib/guias/document-log";
@@ -82,6 +83,7 @@ export async function retryGuiaDocument(formData: FormData) {
       truckerPhone: document.truckerPhone,
       seal: document.seal,
       driver: document.driverName,
+      now: printMoment(document.executedOn),
     });
     const saved = await publishRenderedPdf({
       guiaId: document.id,

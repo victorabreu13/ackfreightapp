@@ -8,7 +8,7 @@
     "start": "sh -c 'next start -H 0.0.0.0 -p ${PORT:-8080}'",
     "lint": "eslint",
     "db:migrate": "prisma migrate deploy",
-    "test": "prisma generate && tsx --test src/lib/access.test.ts src/lib/app-mode.test.ts src/lib/auth-domains.test.ts src/lib/ack-transfer.test.ts src/lib/awb/awb.test.ts src/lib/awb/booking.test.ts src/lib/awb/conditions.test.ts src/lib/awb/issue.test.ts src/lib/awb/label.test.ts src/lib/guias/*.test.ts src/lib/sheets/*.test.ts"
+    "test": "prisma generate && tsx --test src/lib/access.test.ts src/lib/app-mode.test.ts src/lib/auth-domains.test.ts src/lib/ack-transfer.test.ts src/lib/awb/awb.test.ts src/lib/awb/booking.test.ts src/lib/awb/issue-date.test.ts src/lib/awb/conditions.test.ts src/lib/awb/issue.test.ts src/lib/awb/label.test.ts src/lib/guias/*.test.ts src/lib/sheets/*.test.ts"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

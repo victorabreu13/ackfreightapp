@@ -29,6 +29,7 @@ import { isPendingMigration, logMigrationError } from "@/lib/guias/migration-err
 import { requestAckTripRequest } from "@/server/ack-freight-actions";
 import { FLIGHT_STATUS_LABEL, isFlightStatus } from "@/lib/guias/flight-status";
 import { SubmitButton } from "@/components/submit-button";
+import { todayIso } from "@/lib/awb/issue-date";
 import { hasRate, NO_RATE_MESSAGE } from "@/lib/guias/issue-rules";
 import { truckerNames } from "@/lib/guias/trucker-names";
 import { LABEL_KINDS, OPTIONAL_KINDS, packKinds } from "@/lib/guias/guia-pack";
@@ -351,10 +352,14 @@ export default async function GuiaDetailPage({
             {canManageGuias(user) ? (
               <form action={refreshGuiaDate} className="flex flex-wrap items-center gap-3">
                 <input type="hidden" name="id" value={document.id} />
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="text-muted-foreground">Date of the documents</span>
+                  <input type="date" name="date" required defaultValue={todayIso()} className="block h-10 rounded-md border border-input bg-background px-3" />
+                </label>
                 <SubmitButton variant="outline" pendingLabel="Actualizando…">
-                  Update date to today
+                  Update date
                 </SubmitButton>
-                <span className="text-xs text-muted-foreground">Then download the documents again to get them with today&apos;s date. The old date stays in the change history.</span>
+                <span className="text-xs text-muted-foreground">It starts as today. Pick another day to leave the documents ready for it, then download them again. The old date stays in the change history.</span>
               </form>
             ) : null}
           </div>

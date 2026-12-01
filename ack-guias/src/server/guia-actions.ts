@@ -9,6 +9,7 @@ import { canManageGuias, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { assignAwbToGuia } from "@/lib/guias/assign-awb";
+import { issueDateText, printMoment } from "@/lib/awb/issue-date";
 import { resolveCarrier } from "@/lib/guias/carriers";
 import { blank, documentData, guiaValuesOf, lineData } from "@/lib/guias/guia-data";
 import { diffGuiaValues, manualEdits, MANUAL_FIELDS } from "@/lib/guias/guia-manual";
@@ -239,6 +240,7 @@ export async function pushGuiaToDrive(id: string): Promise<string | null> {
         truckerPhone: document.truckerPhone,
         seal: document.seal,
         driver: document.driverName,
+        now: printMoment(document.executedOn),
       });
       const saved = await publishRenderedPdf({
         guiaId: id,
@@ -523,8 +525,9 @@ export async function saveCompanyProfile(formData: FormData) {
 
 /**
  * "Update date": an issued AWB keeps the date it was issued on (Executed on), and the documents that print it show that
- * day. This sets it to today, so the documents downloaded from now on carry today. The pickup and delivery orders already
- * print the day they are downloaded. The old date stays in the change history.
+ * day. This sets it to the day picked in the calendar, today unless it is changed, so the documents downloaded from now
+ * on carry it. The documents that print the day they are downloaded use it too while it is still ahead. The old date stays
+ * in the change history.
  */
 export async function refreshGuiaDate(formData: FormData) {
   const user = await requireGuiaTeam();
@@ -532,7 +535,9 @@ export async function refreshGuiaDate(formData: FormData) {
   const guia = await prisma.airWaybillDocument.findFirst({ where: { id, product: "guia", agentKey: "ack" }, select: { id: true, status: true, executedOn: true } });
   if (!guia) redirect("/guias?error=Gu%C3%ADa%20not%20found");
   if (guia.status !== "issued") redirect(`/guias/${id}?error=${encodeURIComponent("Only an issued AWB has a date to update.")}`);
-  const today = miamiDate();
+  const picked = text(formData.get("date"));
+  const today = picked ? issueDateText(picked) : miamiDate();
+  if (!today) redirect(`/guias/${id}?error=${encodeURIComponent("The date is not valid.")}`);
   if ((guia.executedOn ?? "").trim() !== today) {
     await prisma.airWaybillDocument.update({ where: { id }, data: { executedOn: today } });
     await prisma.guiaChangeLog.create({ data: { guiaId: id, field: "executedOn", oldValue: guia.executedOn || null, newValue: today, source: "manual", changedBy: user.email } });

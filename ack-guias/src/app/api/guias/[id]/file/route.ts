@@ -7,6 +7,7 @@ import { guiaAwbFolder, publishRenderedPdf } from "@/lib/guias/document-log";
 import { downloadDriveFile } from "@/lib/guias/drive";
 import { packKinds } from "@/lib/guias/guia-pack";
 import { UPLOAD_KIND } from "@/lib/guias/upload-rules";
+import { printMoment } from "@/lib/awb/issue-date";
 import { GUIA_FILE_KINDS, guiaFileName, renderGuiaPdf, type GuiaFileKind, type GuiaPrintOptions, type GuiaRecord } from "@/lib/guias/files";
 import type { CompanyView } from "@/lib/guias/company-profile";
 import { draftPrintPage } from "@/lib/guias/draft-print-page";
@@ -49,6 +50,8 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     masterLabel,
     draft,
     labelAwb,
+    // An AWB dated ahead (documents prepared for tomorrow) prints that day on the documents that print the download day.
+    now: printMoment(document.executedOn),
   });
   if (kind === "all") {
     const packed = await packGuia(document, company, printOptions, master, user.email);
