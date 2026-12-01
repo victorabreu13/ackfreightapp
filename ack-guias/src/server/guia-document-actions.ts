@@ -119,7 +119,7 @@ export async function removeOrphanDocuments(formData: FormData) {
   if (inUse) documentsRedirect(`importError=${encodeURIComponent(`The AWB ${awb} still exists. Delete it from the AWBs list.`)}`);
   const [removed, stock] = await prisma.$transaction([
     prisma.guiaDocument.deleteMany({ where: { guiaId: null, awb } }),
-    prisma.awbStockNumber.updateMany({ where: { awb, documentId: null, status: { not: "available" } }, data: { status: "available" } }),
+    prisma.awbStockNumber.updateMany({ where: { awb, documentId: null, status: { in: ["reserved", "used"] } }, data: { status: "available" } }),
   ]);
   revalidatePath("/guias/documents");
   documentsRedirect(

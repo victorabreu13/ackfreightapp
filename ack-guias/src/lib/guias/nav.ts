@@ -18,6 +18,7 @@ export const GUIAS_MENU: NavItem[] = [
   {
     label: "Operations",
     links: [
+      { href: "/guias/bookings", label: "Booking requests", team: true },
       { href: "/guias/houses", label: "Houses", team: true },
       { href: "/guias/pickups", label: "Pickup requests", team: true },
       { href: "/guias/warehouse", label: "Warehouse receipts", team: true },
@@ -44,6 +45,7 @@ export const GUIAS_MENU: NavItem[] = [
   {
     label: "Resources",
     links: [
+      { href: "/guias/airline-emails", label: "Airline emails", team: true },
       { href: "/awb/stock", label: "AWB stock", team: true },
       { href: "/guias/carriers", label: "Carriers", team: true },
       { href: "/guias/custom-labels", label: "Custom Labels", team: true },

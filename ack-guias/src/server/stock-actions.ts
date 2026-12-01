@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import ExcelJS from "exceljs";
 import { expandCount, parseAwb, parseStockText, type StockDraft } from "@/lib/awb/number";
 import { canManageGuias } from "@/lib/access";
+import { planStockStatus } from "@/lib/awb/booking";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
@@ -12,6 +13,36 @@ const ACK = "ack";
 
 function awbPrefix(value: string): string {
   return parseAwb(value)?.prefix ?? value.replace(/\D/g, "").slice(0, 3);
+}
+
+/** Changes the status of one AWB number by hand: available, booked, used or void. A number an AWB holds is changed from the AWB. */
+export async function setStockStatus(formData: FormData) {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  if (!canManageGuias(user)) redirect("/guias?error=Only%20the%20ACK%20team%20can%20change%20stock");
+  const id = String(formData.get("id") ?? "").trim();
+  const returnTo = String(formData.get("returnTo") ?? "");
+  const base = returnTo.startsWith("/awb/stock") ? returnTo.split("#")[0] : "/awb/stock";
+  const back = (kind: "notice" | "error", message: string): never => {
+    const url = new URL(base, "http://local");
+    url.searchParams.delete("notice");
+    url.searchParams.delete("error");
+    url.searchParams.set(kind, message);
+    redirect(`${url.pathname}${url.search}`);
+  };
+  const row = await prisma.awbStockNumber.findUnique({ where: { id }, select: { awb: true, status: true, documentId: true } });
+  if (!row) return back("error", "That AWB number is not in stock.");
+  const change = planStockStatus(row, String(formData.get("status") ?? ""));
+  if ("error" in change) return back("error", `${row.awb}: ${change.error}`);
+  // Only while it is still what the page showed, so two people never overwrite each other.
+  const done = await prisma.awbStockNumber.updateMany({
+    where: { id, status: row.status, documentId: null },
+    data: { status: change.status, ...(change.unlinkBooking ? { bookingLineId: null } : {}) },
+  });
+  if (done.count !== 1) return back("error", `${row.awb} changed while you were looking at it. Try again.`);
+  revalidatePath("/awb/stock");
+  revalidatePath("/guias/bookings");
+  return back("notice", `${row.awb} is now ${change.status}.`);
 }
 
 export async function uploadAwbStock(formData: FormData) {

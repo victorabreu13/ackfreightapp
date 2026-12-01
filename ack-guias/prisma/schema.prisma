@@ -557,9 +557,61 @@ model AwbStockNumber {
   status     String              @default("available")
   documentId String?             @unique
   document   AirWaybillDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+  /// The line of a booking request that holds this number (status booked, and later used).
+  bookingLineId String?          @unique
+  bookingLine   AwbBookingLine?  @relation(fields: [bookingLineId], references: [id], onDelete: SetNull)
   createdAt  DateTime            @default(now())
 
   @@index([prefix, agentKey, status])
+}
+
+/// The emails of an airline where a booking is requested. A request goes to every active email of its prefix.
+model AirlineBookingContact {
+  id        String   @id @default(cuid())
+  prefix    String
+  airline   String
+  email     String
+  name      String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([prefix, email])
+  @@index([prefix])
+}
+
+/// A booking request sent to an airline by email. Each line takes one AWB number from the stock and marks it booked.
+model AwbBooking {
+  id             String           @id @default(cuid())
+  prefix         String
+  airline        String
+  requestedById  String?
+  requestedBy    String
+  requestedEmail String
+  toEmails       String
+  notes          String?          @db.Text
+  sentAt         DateTime         @default(now())
+  createdAt      DateTime         @default(now())
+  lines          AwbBookingLine[]
+
+  @@index([createdAt])
+  @@index([prefix])
+}
+
+model AwbBookingLine {
+  id            String          @id @default(cuid())
+  bookingId     String
+  booking       AwbBooking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  origin        String
+  destination   String
+  pieces        Int?
+  kgs           Float
+  rateRequested Float?
+  shipDate      DateTime?       @db.Date
+  sortOrder     Int             @default(0)
+  stock         AwbStockNumber?
+
+  @@index([bookingId])
 }
 
 model GuiaClient {

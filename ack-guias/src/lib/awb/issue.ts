@@ -4,6 +4,9 @@ import { prisma } from "@/lib/db";
 
 export const CLAIM_ATTEMPTS = 12;
 
+/** The statuses a number typed by hand can be taken from: free, or booked for an AWB. */
+const TAKEABLE = ["available", "booked"];
+
 export class IssueConflict extends Error {
   constructor(
     public readonly code: "already_issued" | "number_taken" | "no_stock" | "invalid" | "needs_review",
@@ -55,7 +58,11 @@ export async function claimStock(prefix: string, agentKey: string, attempts = CL
 export async function releaseUnattachedStock(stockId: string | null | undefined) {
   if (!stockId) return;
   await prisma.awbStockNumber.updateMany({
-    where: unattachedReleaseWhere(stockId),
+    where: { ...unattachedReleaseWhere(stockId), bookingLineId: { not: null } },
+    data: { status: "booked" },
+  });
+  await prisma.awbStockNumber.updateMany({
+    where: { ...unattachedReleaseWhere(stockId), bookingLineId: null },
     data: { status: "available" },
   });
 }
@@ -113,12 +120,12 @@ export async function issueWaybillAtomic(input: {
     serial = parsed.serial;
     awb = formatAwb(prefix, serial);
     const stock = await prisma.awbStockNumber.findUnique({ where: { awb } });
-    if (input.requireInStock && (!stock || stock.status !== "available" || stock.documentId || stock.agentKey !== input.agentKey)) {
+    if (input.requireInStock && (!stock || !TAKEABLE.includes(stock.status) || stock.documentId || stock.agentKey !== input.agentKey)) {
       throw new IssueConflict(stock ? "number_taken" : "no_stock", stock ? "number already issued" : "That number is not in stock");
     }
     if (stock && stock.agentKey === input.agentKey) {
       const claimed = await prisma.awbStockNumber.updateMany({
-        where: { id: stock.id, status: "available", documentId: null },
+        where: { id: stock.id, status: { in: TAKEABLE }, documentId: null },
         data: { status: "reserved" },
       });
       if (claimed.count !== 1) throw new IssueConflict("number_taken", "number already issued");
@@ -192,11 +199,11 @@ export async function assignDraftAwb(input: {
     if (!parsed || !isValidSerial(parsed.serial)) throw new IssueConflict("invalid", "Enter a valid mod-7 AWB");
     const awb = formatAwb(parsed.prefix, parsed.serial);
     const row = await prisma.awbStockNumber.findUnique({ where: { awb } });
-    if (!row || row.status !== "available" || row.documentId || row.agentKey !== input.agentKey) {
+    if (!row || !TAKEABLE.includes(row.status) || row.documentId || row.agentKey !== input.agentKey) {
       throw new IssueConflict(row ? "number_taken" : "no_stock", row ? "number already issued" : "That number is not in stock");
     }
     const claimed = await prisma.awbStockNumber.updateMany({
-      where: { id: row.id, status: "available", documentId: null },
+      where: { id: row.id, status: { in: TAKEABLE }, documentId: null },
       data: { status: "reserved" },
     });
     if (claimed.count !== 1) throw new IssueConflict("number_taken", "number already issued");
@@ -237,7 +244,11 @@ export async function releaseDraftAwb(documentId: string, agentKey: string): Pro
   if (existing.status !== "draft") throw new IssueConflict("already_issued", "already issued");
   await prisma.$transaction(async (tx) => {
     await tx.awbStockNumber.updateMany({
-      where: { documentId, agentKey, status: "reserved" },
+      where: { documentId, agentKey, status: "reserved", bookingLineId: { not: null } },
+      data: { documentId: null, status: "booked" },
+    });
+    await tx.awbStockNumber.updateMany({
+      where: { documentId, agentKey, status: "reserved", bookingLineId: null },
       data: { documentId: null, status: "available" },
     });
     await tx.airWaybillDocument.updateMany({
