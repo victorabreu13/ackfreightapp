@@ -2,12 +2,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SelectAll } from "@/components/select-all";
 import { Textarea } from "@/components/ui/textarea";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { MANUAL_STATUSES, STOCK_STATUS_LABEL } from "@/lib/awb/booking";
 import { prisma } from "@/lib/db";
-import { setStockStatus, uploadAwbStock } from "@/server/stock-actions";
+import { setStockStatus, setStockStatusBulk, uploadAwbStock } from "@/server/stock-actions";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
@@ -185,9 +186,29 @@ export default async function AwbStockPage({
         <p className="text-xs text-muted-foreground">
           {matching > SHOWN ? `Showing the first ${SHOWN} of ${matching}. Filter to find the rest.` : `${matching} ${matching === 1 ? "number" : "numbers"}.`} Change the status by hand when something happened outside the system (a number booked by phone, used on a paper AWB, lost). A number that an AWB holds is changed from the AWB.
         </p>
+        <form id="bulk-form" action={setStockStatusBulk} className="flex flex-wrap items-center gap-2 rounded-md bg-secondary px-3 py-2 text-sm">
+          <input type="hidden" name="returnTo" value={returnTo} />
+          <span className="font-medium">With the numbers ticked:</span>
+          <select name="status" defaultValue="" aria-label="Status for the numbers ticked" className="block h-9 rounded-md border border-input bg-background px-2 text-sm">
+            <option value="" disabled>
+              Change status to…
+            </option>
+            {MANUAL_STATUSES.map((status) => (
+              <option key={status} value={status}>
+                {STOCK_STATUS_LABEL[status]}
+              </option>
+            ))}
+          </select>
+          <Button type="submit" variant="outline" className="h-9 px-3">
+            Apply
+          </Button>
+        </form>
         <table className="w-full text-left text-sm">
           <thead className="text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
+              <th className="w-8 py-2">
+                <SelectAll formId="bulk-form" name="ids" />
+              </th>
               <th className="py-2">AWB</th>
               <th className="py-2">Status</th>
               <th className="py-2">Detail</th>
@@ -197,13 +218,16 @@ export default async function AwbStockPage({
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={4} className="py-4 text-muted-foreground">
+                <td colSpan={5} className="py-4 text-muted-foreground">
                   No number matches.
                 </td>
               </tr>
             ) : (
               rows.map((row) => (
                 <tr key={row.id} className="border-t border-border align-middle">
+                  <td className="py-2">
+                    {row.documentId ? null : <input type="checkbox" name="ids" value={row.id} form="bulk-form" aria-label={`Tick ${row.awb}`} />}
+                  </td>
                   <td className="py-2 font-mono">{row.awb}</td>
                   <td className="py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${BADGE[row.status] ?? "bg-secondary"}`}>{STOCK_STATUS_LABEL[row.status] ?? row.status}</span>

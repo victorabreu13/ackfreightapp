@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import ExcelJS from "exceljs";
 import { expandCount, parseAwb, parseStockText, type StockDraft } from "@/lib/awb/number";
 import { canManageGuias } from "@/lib/access";
-import { planStockStatus } from "@/lib/awb/booking";
+import { planBulkStatus, planStockStatus } from "@/lib/awb/booking";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
@@ -43,6 +43,34 @@ export async function setStockStatus(formData: FormData) {
   revalidatePath("/awb/stock");
   revalidatePath("/guias/bookings");
   return back("notice", `${row.awb} is now ${change.status}.`);
+}
+
+/** The same status for every number ticked on the stock page. A number an AWB holds is left as it is. */
+export async function setStockStatusBulk(formData: FormData) {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  if (!canManageGuias(user)) redirect("/guias?error=Only%20the%20ACK%20team%20can%20change%20stock");
+  const returnTo = String(formData.get("returnTo") ?? "");
+  const base = returnTo.startsWith("/awb/stock") ? returnTo.split("#")[0] : "/awb/stock";
+  const back = (kind: "notice" | "error", message: string): never => {
+    const url = new URL(base, "http://local");
+    url.searchParams.delete("notice");
+    url.searchParams.delete("error");
+    url.searchParams.set(kind, message);
+    redirect(`${url.pathname}${url.search}`);
+  };
+  const ids = [...new Set(formData.getAll("ids").map((value) => String(value).trim()).filter(Boolean))].slice(0, 500);
+  const rows = ids.length ? await prisma.awbStockNumber.findMany({ where: { id: { in: ids }, agentKey: ACK }, select: { id: true, status: true, documentId: true } }) : [];
+  const plan = planBulkStatus(rows, String(formData.get("status") ?? ""));
+  if ("error" in plan) return back("error", plan.error);
+  const done = await prisma.awbStockNumber.updateMany({
+    where: { id: { in: plan.ids }, documentId: null },
+    data: { status: plan.status, ...(plan.unlinkBooking ? { bookingLineId: null } : {}) },
+  });
+  revalidatePath("/awb/stock");
+  revalidatePath("/guias/bookings");
+  const skipped = [plan.skippedAttached ? `${plan.skippedAttached} belong to an AWB` : "", plan.skippedSame ? `${plan.skippedSame} already had that status` : ""].filter(Boolean).join(", ");
+  return back("notice", `${done.count} ${done.count === 1 ? "number is" : "numbers are"} now ${plan.status}.${skipped ? ` Left as they were: ${skipped}.` : ""}`);
 }
 
 export async function uploadAwbStock(formData: FormData) {

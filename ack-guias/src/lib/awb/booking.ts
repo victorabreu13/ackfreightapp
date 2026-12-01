@@ -157,6 +157,24 @@ export function bookingLineStatus(stockStatus: string | null | undefined): "book
   return "released";
 }
 
+export type BulkStatusChange =
+  | { error: string }
+  | { status: (typeof MANUAL_STATUSES)[number]; ids: string[]; unlinkBooking: boolean; skippedAttached: number; skippedSame: number };
+
+/** The same status for several numbers at once. The ones an AWB holds, and the ones that already have it, are left out. */
+export function planBulkStatus(rows: Array<{ id: string; status: string; documentId: string | null }>, target: string): BulkStatusChange {
+  const status = MANUAL_STATUSES.find((item) => item === target);
+  if (!status) return { error: "Choose Available, Booked, Used or Void." };
+  if (rows.length === 0) return { error: "Tick at least one number." };
+  const attached = rows.filter((row) => row.documentId);
+  const same = rows.filter((row) => !row.documentId && row.status === status);
+  const ids = rows.filter((row) => !row.documentId && row.status !== status).map((row) => row.id);
+  if (ids.length === 0) {
+    return { error: attached.length === rows.length ? "Those numbers belong to AWBs. Change them from the AWB." : `The numbers ticked are already ${STOCK_STATUS_LABEL[status].toLowerCase()}.` };
+  }
+  return { status, ids, unlinkBooking: status === "available", skippedAttached: attached.length, skippedSame: same.length };
+}
+
 export type StatusChange = { error: string } | { status: (typeof MANUAL_STATUSES)[number]; unlinkBooking: boolean };
 
 /**

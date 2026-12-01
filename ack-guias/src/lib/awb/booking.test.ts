@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bookingEmail, bookingLineStatus, parseEmails, planBooking, planStockStatus, type BookingInput } from "@/lib/awb/booking";
+import { bookingEmail, bookingLineStatus, parseEmails, planBooking, planBulkStatus, planStockStatus, type BookingInput } from "@/lib/awb/booking";
 
 const airline = { name: "LATAM", available: 3, emails: ["cargo@latam.com"] };
 const input = (over: Partial<BookingInput> = {}): BookingInput => ({
@@ -98,4 +98,19 @@ test("the status of a number is changed by hand unless an AWB holds it", () => {
   assert.ok("error" in planStockStatus({ status: "used", documentId: "doc1" }, "available"));
   assert.ok("error" in planStockStatus({ status: "available", documentId: null }, "available"));
   assert.ok("error" in planStockStatus({ status: "available", documentId: null }, "reserved"));
+});
+
+test("several numbers change status together, leaving out the ones an AWB holds and the ones that already have it", () => {
+  const rows = [
+    { id: "a", status: "available", documentId: null },
+    { id: "b", status: "booked", documentId: null },
+    { id: "c", status: "used", documentId: "doc1" },
+    { id: "d", status: "void", documentId: null },
+  ];
+  assert.deepEqual(planBulkStatus(rows, "void"), { status: "void", ids: ["a", "b"], unlinkBooking: false, skippedAttached: 1, skippedSame: 1 });
+  assert.deepEqual(planBulkStatus(rows, "available"), { status: "available", ids: ["b", "d"], unlinkBooking: true, skippedAttached: 1, skippedSame: 1 });
+  assert.ok("error" in planBulkStatus([], "void"));
+  assert.ok("error" in planBulkStatus(rows, "reserved"));
+  assert.ok("error" in planBulkStatus([rows[2]], "void"));
+  assert.ok("error" in planBulkStatus([rows[3]], "void"));
 });

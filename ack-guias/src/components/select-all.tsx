@@ -7,9 +7,9 @@ export function SelectAll({ formId, name }: { formId: string; name: string }) {
       type="checkbox"
       aria-label="Select all"
       onChange={(event) => {
-        const form = document.getElementById(formId);
-        form?.querySelectorAll<HTMLInputElement>(`input[type="checkbox"][name="${name}"]`).forEach((box) => {
-          box.checked = event.target.checked;
+        // box.form also counts a checkbox that sits outside the form and points to it with the form attribute.
+        document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"][name="${name}"]`).forEach((box) => {
+          if (box.form?.id === formId) box.checked = event.target.checked;
         });
       }}
     />
