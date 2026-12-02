@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
+import { loadAirlineNames } from "@/lib/awb/airline-names-db";
 import { parseEmails } from "@/lib/awb/booking";
 import { prisma } from "@/lib/db";
 
@@ -30,9 +31,7 @@ export async function addAirlineContacts(formData: FormData) {
   const { emails, refused } = parseEmails(String(formData.get("emails") ?? ""));
   if (refused.length) back(`Not an email: ${refused.join(", ")}.`, "error");
   if (emails.length === 0) back("Type at least one email.", "error");
-  const known = await prisma.airlinePrefix.findUnique({ where: { prefix }, select: { airline: true } });
-  const existing = await prisma.airlineBookingContact.findFirst({ where: { prefix }, select: { airline: true } });
-  const airline = text(formData.get("airline")).toUpperCase() || known?.airline || existing?.airline || "";
+  const airline = text(formData.get("airline")).toUpperCase() || (await loadAirlineNames()).get(prefix) || "";
   if (!airline) back("Type the name of the airline.", "error");
   const name = text(formData.get("name")) || null;
   let added = 0;

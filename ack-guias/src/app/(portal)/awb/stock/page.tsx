@@ -6,6 +6,7 @@ import { SelectAll } from "@/components/select-all";
 import { Textarea } from "@/components/ui/textarea";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
+import { loadAirlineNames } from "@/lib/awb/airline-names-db";
 import { MANUAL_STATUSES, STOCK_STATUS_LABEL } from "@/lib/awb/booking";
 import { prisma } from "@/lib/db";
 import { setStockStatus, setStockStatusBulk, uploadAwbStock } from "@/server/stock-actions";
@@ -43,8 +44,9 @@ export default async function AwbStockPage({
     ...(filterStatus ? { status: filterStatus } : {}),
     ...(q ? { awb: { contains: q } } : {}),
   };
-  const [prefixes, groups, rows, matching] = await Promise.all([
+  const [prefixes, airlineOf, groups, rows, matching] = await Promise.all([
     prisma.airlinePrefix.findMany({ orderBy: { prefix: "asc" } }),
+    loadAirlineNames(),
     prisma.awbStockNumber.groupBy({ by: ["prefix", "status"], where: { agentKey: "ack" }, _count: true }),
     prisma.awbStockNumber.findMany({
       where,
@@ -63,7 +65,6 @@ export default async function AwbStockPage({
   const added = one(query, "added");
   const note = one(query, "note");
   const notice = one(query, "notice");
-  const airlineOf = new Map(prefixes.map((row) => [row.prefix, row.airline]));
   const byPrefix = new Map<string, Record<string, number>>();
   for (const row of groups) {
     const counts = byPrefix.get(row.prefix) ?? {};

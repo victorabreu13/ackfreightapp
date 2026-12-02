@@ -4,6 +4,7 @@ import { BookingForm, type BookingAirline } from "@/components/booking-form";
 import { GuiaEyebrow } from "@/components/guia-eyebrow";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
+import { loadAirlineNames } from "@/lib/awb/airline-names-db";
 import { bookingLineStatus } from "@/lib/awb/booking";
 import { prisma } from "@/lib/db";
 import { cancelBookingLine } from "@/server/booking-actions";
@@ -31,8 +32,8 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
   const notice = one(params, "notice");
   const error = one(params, "error");
 
-  const [prefixes, free, contacts, bookings] = await Promise.all([
-    prisma.airlinePrefix.findMany({ select: { prefix: true, airline: true } }),
+  const [names, free, contacts, bookings] = await Promise.all([
+    loadAirlineNames(),
     prisma.awbStockNumber.groupBy({ by: ["prefix"], where: { agentKey: "ack", status: "available", documentId: null }, _count: true }),
     prisma.airlineBookingContact.findMany({ where: { active: true }, select: { prefix: true, airline: true, email: true } }),
     prisma.awbBooking.findMany({
@@ -41,9 +42,6 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
       include: { lines: { orderBy: { sortOrder: "asc" }, include: { stock: { select: { awb: true, status: true, documentId: true } } } } },
     }),
   ]);
-  const names = new Map<string, string>();
-  for (const row of contacts) names.set(row.prefix, row.airline);
-  for (const row of prefixes) names.set(row.prefix, row.airline);
   const all = new Set<string>([...names.keys(), ...free.map((row) => row.prefix)]);
   const airlines: BookingAirline[] = [...all]
     .sort()

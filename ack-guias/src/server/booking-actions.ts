@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
+import { loadAirlineNames } from "@/lib/awb/airline-names-db";
 import { bookingEmail, planBooking, type BookingInput } from "@/lib/awb/booking";
 import { claimStockForBooking, discardBooking } from "@/lib/awb/booking-stock";
 import { prisma } from "@/lib/db";
@@ -24,12 +25,12 @@ export async function requestBooking(input: BookingInput): Promise<BookingResult
   if (!canManageGuias(user)) return { ok: false, error: "Only the ACK team can request bookings." };
 
   const prefix = String(input.prefix ?? "").trim();
-  const [info, contacts, available] = await Promise.all([
-    prisma.airlinePrefix.findUnique({ where: { prefix }, select: { airline: true } }),
+  const [names, contacts, available] = await Promise.all([
+    loadAirlineNames(),
     prisma.airlineBookingContact.findMany({ where: { prefix, active: true }, orderBy: { createdAt: "asc" } }),
     prisma.awbStockNumber.count({ where: { prefix, agentKey: ACK, status: "available", documentId: null } }),
   ]);
-  const airline = info?.airline ?? contacts[0]?.airline ?? prefix;
+  const airline = names.get(prefix) ?? prefix;
   const emails = contacts.map((contact) => contact.email);
   const plan = planBooking(input, { name: airline, available, emails });
   if ("error" in plan) return { ok: false, error: plan.error };

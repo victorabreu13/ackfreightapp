@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
+import { loadAirlineNames } from "@/lib/awb/airline-names-db";
 import { prisma } from "@/lib/db";
 import { addAirlineContacts, deleteAirlineContact, saveAirlineContact } from "@/server/airline-contact-actions";
 
@@ -21,9 +22,9 @@ export default async function AirlineEmailsPage({ searchParams }: { searchParams
   const params = await searchParams;
   const notice = one(params, "notice");
   const error = one(params, "error");
-  const [contacts, prefixes] = await Promise.all([
+  const [contacts, names] = await Promise.all([
     prisma.airlineBookingContact.findMany({ orderBy: [{ prefix: "asc" }, { createdAt: "asc" }] }),
-    prisma.airlinePrefix.findMany({ orderBy: { prefix: "asc" }, select: { prefix: true, airline: true } }),
+    loadAirlineNames(),
   ]);
   const groups = new Map<string, { airline: string; rows: typeof contacts }>();
   for (const contact of contacts) {
@@ -97,9 +98,9 @@ export default async function AirlineEmailsPage({ searchParams }: { searchParams
             <span className="text-muted-foreground">AWB prefix</span>
             <Input name="prefix" inputMode="numeric" maxLength={3} required list="known-prefixes" placeholder="045" />
             <datalist id="known-prefixes">
-              {prefixes.map((row) => (
-                <option key={row.prefix} value={row.prefix}>
-                  {row.airline}
+              {[...names.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([prefix, airline]) => (
+                <option key={prefix} value={prefix}>
+                  {airline}
                 </option>
               ))}
             </datalist>
