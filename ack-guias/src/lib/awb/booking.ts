@@ -1,3 +1,5 @@
+import { codeForPlace } from "@/lib/awb/airports";
+
 /**
  * Booking requests to the airlines, and the status of the AWB numbers in stock.
  *
@@ -131,6 +133,29 @@ export function parseEmails(value: string): { emails: string[]; refused: string[
     }
   }
   return { emails, refused };
+}
+
+/**
+ * The route of a number in stock, like MIA-GUA: the route of the AWB that holds it, or else the one asked in the booking.
+ * A number that is free has none.
+ */
+export function stockRoute(input: {
+  status: string;
+  document?: { departure: string | null; destination: string | null } | null;
+  bookingLine?: { origin: string; destination: string } | null;
+}): string {
+  if (input.status === "available" || input.status === "void") return "";
+  const place = (value: string | null | undefined) => {
+    const code = codeForPlace(value ?? "");
+    return /^[A-Z]{3}$/.test(code) ? code : code.slice(0, 12);
+  };
+  if (input.document) {
+    const to = place(input.document.destination);
+    // An AWB with no origin typed leaves from Miami, as its documents print.
+    return to ? `${place(input.document.departure) || "MIA"}-${to}` : "";
+  }
+  if (input.bookingLine) return `${place(input.bookingLine.origin)}-${place(input.bookingLine.destination)}`;
+  return "";
 }
 
 export type StockStatus = "available" | "booked" | "reserved" | "used" | "void";

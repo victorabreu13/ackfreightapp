@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { loadAirlineNames } from "@/lib/awb/airline-names-db";
-import { MANUAL_STATUSES, STOCK_STATUS_LABEL } from "@/lib/awb/booking";
+import { MANUAL_STATUSES, STOCK_STATUS_LABEL, stockRoute } from "@/lib/awb/booking";
 import { prisma } from "@/lib/db";
 import { setStockStatus, setStockStatusBulk, uploadAwbStock } from "@/server/stock-actions";
 
@@ -57,6 +57,7 @@ export default async function AwbStockPage({
         awb: true,
         status: true,
         documentId: true,
+        document: { select: { departure: true, destination: true } },
         bookingLine: { select: { origin: true, destination: true, booking: { select: { requestedBy: true, sentAt: true } } } },
       },
     }),
@@ -212,6 +213,7 @@ export default async function AwbStockPage({
               </th>
               <th className="py-2">AWB</th>
               <th className="py-2">Status</th>
+              <th className="py-2">Route</th>
               <th className="py-2">Detail</th>
               <th className="py-2">Change status</th>
             </tr>
@@ -219,7 +221,7 @@ export default async function AwbStockPage({
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-4 text-muted-foreground">
+                <td colSpan={6} className="py-4 text-muted-foreground">
                   No number matches.
                 </td>
               </tr>
@@ -233,13 +235,14 @@ export default async function AwbStockPage({
                   <td className="py-2">
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${BADGE[row.status] ?? "bg-secondary"}`}>{STOCK_STATUS_LABEL[row.status] ?? row.status}</span>
                   </td>
+                  <td className="py-2 font-mono">{stockRoute(row)}</td>
                   <td className="py-2 text-muted-foreground">
                     {row.documentId ? (
                       <Link href={`/guias/${row.documentId}`} className="underline underline-offset-2">
                         Open the AWB
                       </Link>
                     ) : row.bookingLine && row.status === "booked" ? (
-                      `Booking ${row.bookingLine.origin}-${row.bookingLine.destination} by ${row.bookingLine.booking.requestedBy}, ${row.bookingLine.booking.sentAt.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", timeZone: "America/New_York" })}`
+                      `Booking by ${row.bookingLine.booking.requestedBy}, ${row.bookingLine.booking.sentAt.toLocaleDateString("en-US", { month: "2-digit", day: "2-digit", timeZone: "America/New_York" })}`
                     ) : (
                       ""
                     )}

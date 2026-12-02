@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bookingEmail, bookingLineStatus, parseEmails, planBooking, planBulkStatus, planStockStatus, type BookingInput } from "@/lib/awb/booking";
+import { bookingEmail, bookingLineStatus, parseEmails, planBooking, planBulkStatus, planStockStatus, stockRoute, type BookingInput } from "@/lib/awb/booking";
 
 const airline = { name: "LATAM", available: 3, emails: ["cargo@latam.com"] };
 const input = (over: Partial<BookingInput> = {}): BookingInput => ({
@@ -113,4 +113,17 @@ test("several numbers change status together, leaving out the ones an AWB holds 
   assert.ok("error" in planBulkStatus(rows, "reserved"));
   assert.ok("error" in planBulkStatus([rows[2]], "void"));
   assert.ok("error" in planBulkStatus([rows[3]], "void"));
+});
+
+test("a number that is booked or used shows its route, and a free one shows none", () => {
+  const line = { origin: "MIA", destination: "BOG" };
+  assert.equal(stockRoute({ status: "booked", bookingLine: line }), "MIA-BOG");
+  assert.equal(stockRoute({ status: "available" }), "");
+  assert.equal(stockRoute({ status: "available", bookingLine: line }), "");
+  assert.equal(stockRoute({ status: "void", bookingLine: line }), "");
+  // The AWB that holds the number wins over the booking, and an empty origin is Miami.
+  assert.equal(stockRoute({ status: "used", document: { departure: null, destination: "GUA" }, bookingLine: line }), "MIA-GUA");
+  assert.equal(stockRoute({ status: "used", document: { departure: "mia", destination: "Guatemala City" } }), "MIA-GUA");
+  assert.equal(stockRoute({ status: "used", document: { departure: "MIA", destination: null } }), "");
+  assert.equal(stockRoute({ status: "reserved" }), "");
 });
