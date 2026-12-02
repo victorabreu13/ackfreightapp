@@ -37,7 +37,7 @@ export function planBooking(input: BookingInput, airline: { name: string; availa
   const rows = input.lines.filter((line) => Object.values(line).some((value) => value.trim() !== ""));
   if (rows.length === 0) return { error: "Add at least one line with the origin, the destination and the kgs." };
   if (rows.length > MAX_BOOKING_LINES) return { error: `A request can have up to ${MAX_BOOKING_LINES} lines.` };
-  if (airline.emails.length === 0) return { error: `${airline.name} has no email for bookings yet. Add it in Airline emails.` };
+  if (airline.emails.length === 0) return { error: `${airline.name} has no email for bookings yet. Add it in Carriers.` };
   if (rows.length > airline.available) {
     return { error: airline.available === 0 ? `There are no free AWB numbers of ${airline.name}.` : `Only ${airline.available} free AWB ${airline.available === 1 ? "number" : "numbers"} of ${airline.name}, and the request has ${rows.length} lines.` };
   }

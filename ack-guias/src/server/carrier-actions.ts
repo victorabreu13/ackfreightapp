@@ -34,9 +34,13 @@ export async function saveCarrier(formData: FormData) {
   if (iata && !/^[A-Z0-9]{2}$/.test(iata)) back("The IATA code is 2 letters or digits, like LA.", "error");
   const data = { name, address, prefix: prefix || null, iata: iata || null };
   if (id) {
-    const existing = await prisma.carrier.findUnique({ where: { id }, select: { id: true } });
+    const existing = await prisma.carrier.findUnique({ where: { id }, select: { id: true, prefix: true } });
     if (!existing) back("Carrier not found.", "error");
     await prisma.carrier.update({ where: { id }, data });
+    // The booking emails are kept by prefix, so they follow the carrier to its new prefix.
+    if (existing.prefix && prefix && existing.prefix !== prefix) {
+      await prisma.airlineBookingContact.updateMany({ where: { prefix: existing.prefix }, data: { prefix, airline: name } }).catch(() => undefined);
+    }
   } else {
     await prisma.carrier.create({ data });
   }

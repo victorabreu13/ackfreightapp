@@ -58,9 +58,9 @@ export default async function BookingsPage({ searchParams }: { searchParams: Pro
         <GuiaEyebrow />
         <h1 className="font-display text-4xl">Booking requests</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-          Ask an airline for a booking by email. Every line takes the next free AWB number of the airline from the stock and marks it <b>booked</b>, so nobody else uses it. When you make the AWB, type that number to use it. The emails of each airline are in{" "}
-          <Link href="/guias/airline-emails" className="underline underline-offset-2">
-            Airline emails
+          Ask an airline for a booking by email. Every line takes the next free AWB number of the airline from the stock and marks it <b>booked</b>, so nobody else uses it. When you make the AWB, type that number to use it. The booking emails of each airline are in{" "}
+          <Link href="/guias/carriers" className="underline underline-offset-2">
+            Carriers
           </Link>
           .
         </p>

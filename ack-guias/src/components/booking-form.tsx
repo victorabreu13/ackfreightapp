@@ -67,7 +67,7 @@ export function BookingForm({ airlines }: { airlines: BookingAirline[] }) {
           {!airline
             ? "The request is emailed to the booking emails of the airline, and each line takes one free AWB number."
             : airline.emails.length === 0
-              ? "This airline has no email for bookings. Add it in Airline emails."
+              ? "This airline has no email for bookings. Add it in Carriers."
               : `To: ${airline.emails.join(", ")}`}
         </p>
       </div>

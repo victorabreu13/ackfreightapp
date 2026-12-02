@@ -45,7 +45,6 @@ export const GUIAS_MENU: NavItem[] = [
   {
     label: "Resources",
     links: [
-      { href: "/guias/airline-emails", label: "Airline emails", team: true },
       { href: "/awb/stock", label: "AWB stock", team: true },
       { href: "/guias/carriers", label: "Carriers", team: true },
       { href: "/guias/custom-labels", label: "Custom Labels", team: true },

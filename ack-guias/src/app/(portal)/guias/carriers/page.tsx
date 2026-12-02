@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { addAirlineContacts, deleteAirlineContact, saveAirlineContact } from "@/server/airline-contact-actions";
 import { deleteCarrier, saveCarrier } from "@/server/carrier-actions";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
@@ -50,10 +51,13 @@ export default async function CarriersPage({ searchParams }: { searchParams: Pro
   const params = await searchParams;
   const notice = one(params, "notice");
   const error = one(params, "error");
-  const [carriers, usage] = await Promise.all([
+  const open = one(params, "open");
+  const [carriers, usage, contacts] = await Promise.all([
     prisma.carrier.findMany({ orderBy: { name: "asc" } }),
     prisma.airWaybillDocument.groupBy({ by: ["carrierId"], where: { carrierId: { not: null } }, _count: true }),
+    prisma.airlineBookingContact.findMany({ orderBy: [{ prefix: "asc" }, { createdAt: "asc" }] }),
   ]);
+  const emailsOf = (prefix: string | null) => (prefix ? contacts.filter((row) => row.prefix === prefix) : []);
   const usedBy = (id: string) => usage.find((row) => row.carrierId === id)?._count ?? 0;
 
   return (
@@ -71,11 +75,11 @@ export default async function CarriersPage({ searchParams }: { searchParams: Pro
       <section className="space-y-3">
         {carriers.length === 0 ? <p className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">There are no carriers yet.</p> : null}
         {carriers.map((carrier) => (
-          <details key={carrier.id} className="rounded-lg border border-border bg-card">
+          <details key={carrier.id} open={open === carrier.id || undefined} className="rounded-lg border border-border bg-card">
             <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
               <span className="font-medium">{carrier.name}</span>
               <span className="text-muted-foreground">
-                {[carrier.prefix ? `Prefix ${carrier.prefix}` : "", carrier.iata ? `IATA ${carrier.iata}` : "", usedBy(carrier.id) ? `${usedBy(carrier.id)} AWBs` : ""].filter(Boolean).join(" · ")}
+                {[carrier.prefix ? `Prefix ${carrier.prefix}` : "", carrier.iata ? `IATA ${carrier.iata}` : "", usedBy(carrier.id) ? `${usedBy(carrier.id)} AWBs` : "", emailsOf(carrier.prefix).length ? `${emailsOf(carrier.prefix).length} ${emailsOf(carrier.prefix).length === 1 ? "email" : "emails"}` : ""].filter(Boolean).join(" · ")}
               </span>
             </summary>
             <div className="space-y-3 border-t border-border p-4">
@@ -84,6 +88,62 @@ export default async function CarriersPage({ searchParams }: { searchParams: Pro
                 <CarrierFields carrier={carrier} />
                 <Button type="submit">Save</Button>
               </form>
+              <div className="space-y-3 rounded-md border border-border p-3">
+                <h3 className="text-sm font-semibold">Booking emails</h3>
+                {!carrier.prefix ? (
+                  <p className="text-sm text-muted-foreground">Type the AWB prefix above and save, to add the emails where this carrier receives the booking requests.</p>
+                ) : (
+                  <>
+                    {emailsOf(carrier.prefix).length === 0 ? <p className="text-sm text-muted-foreground">No email yet. The booking requests for prefix {carrier.prefix} need at least one.</p> : null}
+                    {emailsOf(carrier.prefix).map((row) => (
+                      <div key={row.id} className="flex flex-wrap items-end gap-3">
+                        <form action={saveAirlineContact} className="flex flex-1 flex-wrap items-end gap-3">
+                          <input type="hidden" name="id" value={row.id} />
+                          <input type="hidden" name="carrierId" value={carrier.id} />
+                          <label className="min-w-64 flex-1 space-y-1 text-sm">
+                            <span className="text-muted-foreground">Email</span>
+                            <Input name="email" type="email" required defaultValue={row.email} />
+                          </label>
+                          <label className="min-w-40 space-y-1 text-sm">
+                            <span className="text-muted-foreground">Contact name</span>
+                            <Input name="name" defaultValue={row.name ?? ""} />
+                          </label>
+                          <label className="flex items-center gap-2 pb-2 text-sm">
+                            <input type="checkbox" name="active" defaultChecked={row.active} />
+                            Active
+                          </label>
+                          <Button type="submit" variant="outline">
+                            Save
+                          </Button>
+                        </form>
+                        <form action={deleteAirlineContact}>
+                          <input type="hidden" name="id" value={row.id} />
+                          <input type="hidden" name="carrierId" value={carrier.id} />
+                          <button type="submit" className="pb-2 text-sm text-stuck underline-offset-2 hover:underline">
+                            Delete
+                          </button>
+                        </form>
+                      </div>
+                    ))}
+                    <form action={addAirlineContacts} className="grid gap-3 md:grid-cols-[2fr_1fr]">
+                      <input type="hidden" name="carrierId" value={carrier.id} />
+                      <label className="space-y-1 text-sm">
+                        <span className="text-muted-foreground">Add emails, separated by commas or one per line</span>
+                        <textarea name="emails" rows={2} required className={AREA} placeholder={"cargo.bookings@airline.com\nmia.ops@airline.com"} />
+                      </label>
+                      <label className="space-y-1 text-sm">
+                        <span className="text-muted-foreground">Contact name (optional)</span>
+                        <Input name="name" />
+                      </label>
+                      <div className="md:col-span-2">
+                        <Button type="submit" variant="outline">
+                          Add emails
+                        </Button>
+                      </div>
+                    </form>
+                  </>
+                )}
+              </div>
               <form action={deleteCarrier}>
                 <input type="hidden" name="id" value={carrier.id} />
                 <button type="submit" className="text-sm text-stuck underline-offset-2 hover:underline">
