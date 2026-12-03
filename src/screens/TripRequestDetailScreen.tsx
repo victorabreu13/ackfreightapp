@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native";
 import AddAwbSection from "../components/AddAwbSection";
+import CargoStatusPicker from "../components/CargoStatusPicker";
 import CustomerProofSection from "../components/CustomerProofSection";
 import TripRequestForm, {
   TripRequestFormValues,
@@ -145,6 +146,13 @@ export default function TripRequestDetailScreen({ route, navigation }: any) {
         </>
       ) : (
         <>
+          <Text style={styles.cargoTitle}>AWB status</Text>
+          {request.awbLines.map((line) => (
+            <View key={line.awbNumber} style={styles.cargoRow}>
+              <Text style={styles.cargoAwb}>{line.awbNumber}</Text>
+              <CargoStatusPicker request={request} awbNumber={line.awbNumber} editable />
+            </View>
+          ))}
           <TripRequestForm
             customerId={request.customerId}
             requestId={request.id}
@@ -188,6 +196,9 @@ const styles = StyleSheet.create({
   },
   statusBadgeText: { color: "#fff", fontSize: 12, fontWeight: "700" },
   meta: { fontSize: 13, color: "#666", marginTop: 4 },
+  cargoTitle: { fontSize: 15, fontWeight: "800", color: "#111", marginTop: 18, marginBottom: 6 },
+  cargoRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginBottom: 8 },
+  cargoAwb: { fontSize: 14, fontWeight: "700", color: "#111", minWidth: 140 },
   cancelButton: {
     backgroundColor: "#fdecea",
     borderRadius: 10,

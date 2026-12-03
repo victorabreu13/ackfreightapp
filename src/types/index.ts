@@ -274,8 +274,26 @@ export interface CounterSend {
   documents: number;
 }
 
+// Where an AWB's cargo is, set by dispatch or the customer (the server writes it).
+export type CargoStatus = "departed" | "in_route" | "arrived" | "ready_for_pickup";
+
+export const CARGO_STATUS_LABELS: Record<CargoStatus, string> = {
+  departed: "Departed",
+  in_route: "In route",
+  arrived: "Arrived",
+  ready_for_pickup: "Ready for pick up",
+};
+
+export interface CargoStatusEntry {
+  status: CargoStatus;
+  updatedAt: number;
+  byName: string;
+}
+
 export interface TripRequest {
   counterSends?: CounterSend[]; // each time an admin emailed the documents to a counter
+  // Keyed by the AWB number without spaces or dashes (see utils/duplicateAwb awbKey).
+  cargoStatus?: Record<string, CargoStatusEntry>;
   id: string;
   customerId: string;
   customerName: string; // denormalized, fixed at submit

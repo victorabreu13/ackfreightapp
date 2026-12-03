@@ -15,6 +15,8 @@ import { auth, db, functions } from "../firebase/config";
 import {
   AwbLine,
   AwbPriority,
+  CargoStatus,
+  CargoStatusEntry,
   NewTripRequestInput,
   PublicPayOffer,
   TripRequest,
@@ -232,6 +234,16 @@ const reopenTripRequestFn = httpsCallable<{ requestId: string }, { success: bool
 // Admin-only: brings a cancelled trip request back with the status its AWBs have.
 export async function reopenTripRequest(requestId: string) {
   return callWithFreshToken(reopenTripRequestFn, { requestId });
+}
+
+const setCargoStatusFn = httpsCallable<
+  { requestId: string; awbNumber: string; status: CargoStatus | "" },
+  { success: boolean; value: CargoStatusEntry | null }
+>(functions, "setCargoStatus");
+
+// Admin or owning customer: where this AWB's cargo is ("" clears it).
+export async function setCargoStatus(requestId: string, awbNumber: string, status: CargoStatus | "") {
+  return callWithFreshToken(setCargoStatusFn, { requestId, awbNumber, status });
 }
 
 export async function updateAwbPriority(

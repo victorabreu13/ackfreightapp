@@ -46,6 +46,7 @@ const { bulkRequestDoc, cleanBulkRequest } = require("./bulkRequest");
 const AnthropicSdk = require("@anthropic-ai/sdk");
 const awbExtract = require("./awbExtract");
 const { cleanDetailChanges, planReopen, planTripLogFollow, planUpdateAwbDetails } = require("./awbDetails");
+const { planCargoStatus } = require("./cargoStatus");
 const { cleanAgreement, offerForDriver, publicOffer } = require("./driverPay");
 const { estimateRoute, haversineMiles } = require("./routeEstimate");
 const {
@@ -1472,6 +1473,28 @@ exports.updateAwbDetails = onCall({ invoker: "public" }, async (request) => {
     tripLogUpdated: result.tripFollowed,
     payLocked,
   };
+});
+
+// Dispatch or the owning customer says where an AWB's cargo is (departed, in route,
+// arrived, ready for pick up). An empty status clears it.
+exports.setCargoStatus = onCall({ invoker: "public" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Must be signed in.");
+  const { requestId, awbNumber, status } = request.data || {};
+  if (typeof requestId !== "string" || !requestId || typeof awbNumber !== "string") {
+    throw new HttpsError("invalid-argument", "requestId and awbNumber are required.");
+  }
+  const db = admin.firestore();
+  const caller = (await db.collection("users").doc(request.auth.uid).get()).data() || {};
+  const ref = db.collection("tripRequests").doc(requestId);
+  const snap = await ref.get();
+  const plan = planCargoStatus(snap.exists ? snap.data() : null, caller.role, request.auth.uid, awbNumber, status);
+  if (!plan.ok) throw new HttpsError("failed-precondition", plan.message);
+  const value = plan.status ? { status: plan.status, updatedAt: Date.now(), byName: caller.name || "" } : null;
+  await ref.update({
+    [`cargoStatus.${plan.key}`]: value || admin.firestore.FieldValue.delete(),
+    updatedAt: Date.now(),
+  });
+  return { success: true, value };
 });
 
 // Brings a cancelled trip request back, with the status its AWBs have. Cancelling frees

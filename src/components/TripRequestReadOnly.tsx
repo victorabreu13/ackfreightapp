@@ -1,6 +1,7 @@
 import * as DocumentPicker from "expo-document-picker";
 import React, { useState } from "react";
 import { ActivityIndicator, Linking, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import CargoStatusPicker from "./CargoStatusPicker";
 import SendToCounterModal from "./SendToCounterModal";
 import { mergeRequestDocuments, updateAwbDocument, zipRequestDocuments } from "../services/tripRequests";
 import { uploadTripRequestFile } from "../services/storage";
@@ -242,9 +243,18 @@ export default function TripRequestReadOnly({
         return (
         <View key={i} style={styles.awbCard}>
           <View style={styles.awbTitleRow}>
-            <Text style={styles.awbTitle}>
-              {line.awbNumber} · {line.type} · {line.qtyPieces} pcs · {line.kilograms} kg
-            </Text>
+            <View style={styles.awbTitleGroup}>
+              <Text style={styles.awbTitle}>
+                {line.awbNumber} · {line.type} · {line.qtyPieces} pcs · {line.kilograms} kg
+              </Text>
+              {/* editableDocs is exactly dispatch and the owning customer. */}
+              <CargoStatusPicker
+                key={line.awbNumber}
+                request={request}
+                awbNumber={line.awbNumber}
+                editable={editableDocs && request.status !== "cancelled"}
+              />
+            </View>
             {priority !== "Normal" && (
               <View style={[styles.priorityBadge, { backgroundColor: PRIORITY_COLORS[priority].bg }]}>
                 <Text style={[styles.priorityBadgeText, { color: PRIORITY_COLORS[priority].text }]}>
@@ -365,7 +375,8 @@ const styles = StyleSheet.create({
   sectionTitle: { fontSize: 15, fontWeight: "800", color: "#111", marginTop: 26, marginBottom: 10 },
   awbCard: { backgroundColor: "#f0f2fa", borderRadius: 12, padding: 14, marginBottom: 12 },
   awbTitleRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  awbTitle: { fontSize: 14, fontWeight: "700", color: "#111", marginBottom: 2, flex: 1, marginRight: 8 },
+  awbTitleGroup: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 10, marginRight: 8, marginBottom: 4 },
+  awbTitle: { fontSize: 14, fontWeight: "700", color: "#111" },
   priorityBadge: { borderRadius: 8, paddingVertical: 3, paddingHorizontal: 8 },
   priorityBadgeText: { fontSize: 11, fontWeight: "800" },
   awbAssignment: { fontSize: 12, color: "#666", marginBottom: 2 },
