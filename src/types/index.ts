@@ -323,6 +323,33 @@ export interface TripRequest {
   quoteStatus?: "quoted" | "no quote";
   quoteBasis?: DriverPayType | null;
   leadId?: string;
+  // Set by the Kope inbound sync. Absent on trips people typed in.
+  source?: string;
+  kopeGroup?: {
+    key: string;
+    tripDate: string;
+    pickupTime: string;
+    from: string;
+    to: string;
+    notes: string;
+  };
+  // Keyed by AWB digits (utils/duplicateAwb awbKey). End customer is Kope's
+  // client (IVI, Temu, …), not the billed account.
+  kopeLines?: Record<
+    string,
+    {
+      id?: string;
+      version?: string;
+      pieces?: number;
+      kilograms?: number;
+      endCustomer?: string;
+      flight?: string;
+      origin?: string;
+      feedStatus?: string;
+      eta?: string | null;
+      arrivedAt?: string | null;
+    }
+  >;
   routeEstimate?: RouteEstimate | null;
   createdAt: number;
   updatedAt: number;

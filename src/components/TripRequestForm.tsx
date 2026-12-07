@@ -147,6 +147,8 @@ interface Props {
     quoteStatus?: string | null;
     quoteBasis?: string | null;
   } | null;
+  /** Customers tracking a Kope pickup should not see a quote or a billing rate. */
+  showQuote?: boolean;
 }
 
 const MAX_AWB_LINES = 10;
@@ -161,6 +163,7 @@ export default function TripRequestForm({
   driverAssignment,
   billing,
   storedQuote,
+  showQuote = true,
 }: Props) {
   const [tripDate, setTripDate] = useState(
     initial ? new Date(`${initial.tripDate}T00:00:00`) : new Date()
@@ -368,23 +371,27 @@ export default function TripRequestForm({
         multiline
       />
 
-      <Text style={styles.sectionTitle}>Quote</Text>
-      <Text style={styles.quoteText}>
-        {storedQuote?.quoteStatus
-          ? `${formatQuote(storedQuote)}. Changing the weight later does not change this quote.`
-          : billing
-            ? `${formatQuote(
-                quoteForRequest(
-                  billing,
-                  lines.map((line) => ({
-                    kilograms: parseFloat(line.kilograms) || 0,
-                    type: line.type,
-                    qtyPieces: parseInt(line.qtyPieces, 10) || 0,
-                  }))
-                )
-              )} — preview from this customer's billing rate. Saved when the request is submitted.`
-            : "No quote until this customer's billing rate is on file."}
-      </Text>
+      {showQuote && (
+        <>
+          <Text style={styles.sectionTitle}>Quote</Text>
+          <Text style={styles.quoteText}>
+            {storedQuote?.quoteStatus
+              ? `${formatQuote(storedQuote)}. Changing the weight later does not change this quote.`
+              : billing
+                ? `${formatQuote(
+                    quoteForRequest(
+                      billing,
+                      lines.map((line) => ({
+                        kilograms: parseFloat(line.kilograms) || 0,
+                        type: line.type,
+                        qtyPieces: parseInt(line.qtyPieces, 10) || 0,
+                      }))
+                    )
+                  )} — preview from this customer's billing rate. Saved when the request is submitted.`
+                : "No quote until this customer's billing rate is on file."}
+          </Text>
+        </>
+      )}
 
       <Text style={styles.sectionTitle}>AWBs ({lines.length}/{MAX_AWB_LINES})</Text>
       {lines.map((line, i) => (

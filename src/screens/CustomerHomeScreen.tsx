@@ -15,6 +15,12 @@ const TILES = [
     label: "Trip Requests",
     description: "Track the status of your submitted trips",
   },
+  {
+    key: "CustomerAwbTracking",
+    icon: "📦",
+    label: "Track AWBs",
+    description: "Requested, assigned, on the truck, or delivered",
+  },
 ] as const;
 
 export default function CustomerHomeScreen({ navigation }: any) {

@@ -16,6 +16,7 @@ import TodayScreen from "../screens/TodayScreen";
 import ToInvoiceScreen from "../screens/ToInvoiceScreen";
 import CustomerHomeScreen from "../screens/CustomerHomeScreen";
 import CustomerTripRequestsScreen from "../screens/CustomerTripRequestsScreen";
+import CustomerAwbTrackingScreen from "../screens/CustomerAwbTrackingScreen";
 import DispatchDetailScreen from "../screens/DispatchDetailScreen";
 import DispatchNewRequestScreen from "../screens/DispatchNewRequestScreen";
 import DispatchScreen from "../screens/DispatchScreen";
@@ -154,6 +155,11 @@ export default function RootNavigator() {
         <Stack.Screen
           name="CustomerTripRequests"
           component={CustomerTripRequestsScreen}
+          options={{ headerShown: false }}
+        />
+        <Stack.Screen
+          name="CustomerAwbTracking"
+          component={CustomerAwbTrackingScreen}
           options={{ headerShown: false }}
         />
         <Stack.Screen

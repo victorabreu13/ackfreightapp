@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import AdminShell from "../components/AdminShell";
 import { dispatchStyles } from "../components/DispatchUI";
+import KopeFeedSettings from "../components/KopeFeedSettings";
 import { registerForPushNotifications } from "../services/notifications";
 import {
   disconnectQuickBooks,
@@ -115,6 +116,8 @@ export default function AdminDashboardScreen({ navigation }: any) {
           </TouchableOpacity>
         ))}
       </View>
+
+      <KopeFeedSettings />
 
       {Platform.OS === "web" && (
         <View style={dispatchStyles.section}>
