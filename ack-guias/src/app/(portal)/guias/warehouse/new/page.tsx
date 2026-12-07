@@ -6,6 +6,7 @@ import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { pickupNumber } from "@/lib/guias/wr";
+import { loadOpenAwbs } from "@/lib/guias/open-awbs";
 
 export default async function NewWarehouseReceiptPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUser();
@@ -22,7 +23,7 @@ export default async function NewWarehouseReceiptPage({ searchParams }: { search
         <h1 className="font-display text-4xl">New warehouse receipt</h1>
       </div>
       {error ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">{error}</p> : null}
-      <WarehouseReceiptForm initial={{ ...EMPTY_RECEIPT, receivedBy: user.name || "" }} pickups={pickups} />
+      <WarehouseReceiptForm initial={{ ...EMPTY_RECEIPT, receivedBy: user.name || "" }} pickups={pickups} openAwbs={await loadOpenAwbs()} />
     </div>
   );
 }

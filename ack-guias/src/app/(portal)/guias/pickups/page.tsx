@@ -10,6 +10,7 @@ import { formatNyDate } from "@/lib/guias/documents-index";
 import { pickupNumber } from "@/lib/guias/wr";
 import { PICKUP_LIST_LIMIT, pickupFiltersFrom, pickupHref, pickupOrderBy, pickupSortChange, pickupWhere, type PickupFilters } from "@/lib/guias/pickup-list";
 import { matchesDays } from "@/lib/guias/wr-list";
+import { loadOpenAwbs } from "@/lib/guias/open-awbs";
 import { deletePickupRequest } from "@/server/pickup-actions";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
@@ -50,13 +51,13 @@ export default async function PickupsPage({ searchParams }: { searchParams: Prom
         <GuiaEyebrow />
         <h1 className="font-display text-4xl">Pickup requests</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-          Each pickup request creates the draft of its AWB. The Pickup Order comes from it, and when the cargo reaches the warehouse its Warehouse Receipt is linked.
+          Each pickup request creates the draft of its AWB, or is added to an AWB that already exists when the AWB collects cargo at several places. Each pickup has its own Pickup Order, and when the cargo reaches the warehouse its Warehouse Receipt is linked to the same AWB.
         </p>
       </div>
       {notice ? <p className="rounded-md bg-secondary px-3 py-2 text-sm">{notice}</p> : null}
       {error ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">{error}</p> : null}
 
-      <PickupForm awbOptions={awbOptions} truckers={await truckerNames()} />
+      <PickupForm awbOptions={awbOptions} openAwbs={await loadOpenAwbs()} truckers={await truckerNames()} />
 
       <form method="get" action="/guias/pickups" className="grid gap-3 rounded-lg border border-border bg-card p-4 md:grid-cols-3 lg:grid-cols-7">
         <label className="space-y-1 text-sm">
@@ -155,7 +156,7 @@ export default async function PickupsPage({ searchParams }: { searchParams: Prom
                           {request.guia.awb || "Draft"}
                         </Link>
                         {request.truckerName ? (
-                          <a href={`/api/guias/${request.guia.id}/file?kind=pickup`} target="_blank" rel="noreferrer" className="text-xs underline-offset-2 hover:underline">
+                          <a href={`/api/guias/${request.guia.id}/file?kind=pickup&pickupId=${request.id}`} target="_blank" rel="noreferrer" className="text-xs underline-offset-2 hover:underline">
                             Pickup order (PDF)
                           </a>
                         ) : (

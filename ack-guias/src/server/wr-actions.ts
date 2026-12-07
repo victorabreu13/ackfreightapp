@@ -111,7 +111,10 @@ export async function saveWarehouseReceipt(formData: FormData) {
       prisma.warehouseReceipt.update({ where: { id }, data: { ...data, lines: { create: lines } } }),
     ]);
   } else {
-    guiaId = pickup?.guiaId ?? null;
+    // With no pickup, the receipt can still be added to an AWB chosen in the form.
+    const chosen = pickup ? "" : text(formData.get("guiaId"));
+    const chosenGuia = chosen ? await prisma.airWaybillDocument.findFirst({ where: { id: chosen, product: "guia", agentKey: "ack" }, select: { id: true } }) : null;
+    guiaId = pickup?.guiaId ?? chosenGuia?.id ?? null;
     const created = await prisma.warehouseReceipt.create({
       data: { ...data, createdBy: user.email, receivedBy: data.receivedBy ?? (user.name || user.email), guiaId, lines: { create: lines } },
     });

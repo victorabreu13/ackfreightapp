@@ -20,7 +20,16 @@ function num(value: string): number | null {
 }
 
 /** The warehouse receipt form: the header, the lines with their measures, and the totals the receipt will show. */
-export function WarehouseReceiptForm({ initial, pickups }: { initial: ReceiptFormValues; pickups: Array<{ id: string; label: string; number: string; packageType: string }> }) {
+export function WarehouseReceiptForm({
+  initial,
+  pickups,
+  openAwbs = [],
+}: {
+  initial: ReceiptFormValues;
+  pickups: Array<{ id: string; label: string; number: string; packageType: string }>;
+  /** The AWBs a new receipt with no pickup can be added to. */
+  openAwbs?: Array<{ id: string; label: string }>;
+}) {
   const [values, setValues] = useState(initial);
   const set = <K extends keyof ReceiptFormValues>(key: K, value: ReceiptFormValues[K]) => setValues((current) => ({ ...current, [key]: value }));
   const setLine = (index: number, key: keyof ReceiptFormLine, value: string) =>
@@ -60,6 +69,20 @@ export function WarehouseReceiptForm({ initial, pickups }: { initial: ReceiptFor
           </select>
           <p className="text-xs text-muted-foreground">With a pickup, the receipt is linked to its AWB draft and feeds it.</p>
         </div>
+        {!values.id && !values.pickupRequestId ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="guiaId">Or an existing AWB (optional)</Label>
+            <select id="guiaId" name="guiaId" defaultValue="" className="block h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+              <option value="">No AWB yet</option>
+              {openAwbs.map((row) => (
+                <option key={row.id} value={row.id}>
+                  {row.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">An AWB can have several receipts. A draft AWB is fed from all of them.</p>
+          </div>
+        ) : null}
         <div className="space-y-1.5">
           <Label htmlFor="client">Client</Label>
           <GuiaLookupInput id="client" name="client" type="client" value={values.client} onChange={(value) => set("client", value)} onPick={(item) => set("client", item.name)} />

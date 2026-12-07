@@ -36,7 +36,8 @@ function back(message: string, kind: "notice" | "error" = "notice"): never {
 
 /**
  * Saves a pickup request and, with it, the draft AWB it starts: the client, the shipper, the consignee, the pieces
- * and the weight go to the AWB, and the trucker goes where the pickup order reads it.
+ * and the weight go to the AWB, and the trucker goes where the pickup order reads it. Or, when "Add to an existing AWB"
+ * is chosen, the pickup joins that AWB and the AWB is not changed: its own pickup order prints this pickup's data.
  */
 export async function savePickupRequest(formData: FormData) {
   const user = await requireTeam();
@@ -68,6 +69,42 @@ export async function savePickupRequest(formData: FormData) {
     driverName: text(formData.get("driverName")) || null,
     notes: area(formData.get("notes")) || null,
   };
+  if (text(formData.get("awbMode")) === "existing") {
+    const guiaId = text(formData.get("linkGuiaId"));
+    if (!guiaId) back("Choose the AWB this pickup is added to.", "error");
+    const guia = await prisma.airWaybillDocument.findFirst({ where: { id: guiaId, product: "guia", agentKey: "ack" }, select: { id: true, awb: true } });
+    if (!guia) back("That AWB was not found.", "error");
+    const joined = await prisma.pickupRequest.create({ data: { ...data, guiaId: guia.id } });
+    const count = await prisma.pickupRequest.count({ where: { guiaId: guia.id } });
+    const sent = await sendPickupToAckFreight({
+      number: pickupNumber(joined.seq),
+      clientLabel: client,
+      shipperName: shipper,
+      shipperAddress: data.shipperAddress,
+      contactName: data.contactName,
+      contactPhone: data.contactPhone,
+      contactEmail: data.contactEmail,
+      consigneeName: data.consigneeName,
+      destination: data.destination,
+      pieces: data.pieces,
+      weightKg: weight,
+      description: data.description,
+      pickupDate: data.pickupDate,
+      readyTime: data.readyTime,
+      truckerName: data.truckerName,
+      truckerPhone: data.truckerPhone,
+      driverName: data.driverName,
+      notes: data.notes,
+      awb: guia.awb,
+    });
+    const sentNote = sent.state === "skipped" ? "" : sent.state === "failed" ? ` The trip request could not be created in ACK Freight: ${sent.message}` : ` ${sent.message}`;
+    revalidatePath("/guias/pickups");
+    revalidatePath(`/guias/${guia.id}`);
+    back(
+      `Pickup ${pickupNumber(joined.seq)} created and added to AWB ${guia.awb || "draft"}, which now has ${count} pickups. Its pickup order prints this pickup's shipper, pieces and kilos; the AWB was not changed.${sentNote}`,
+      sent.state === "failed" ? "error" : "notice",
+    );
+  }
   const request = await prisma.pickupRequest.create({ data });
   const draft = await createDraftGuia(
     {
@@ -203,7 +240,9 @@ export async function updatePickupRequest(formData: FormData) {
   await prisma.pickupRequest.update({ where: { id }, data });
   let kept: string[] = [];
   let changed = 0;
-  const guia = existing.guia;
+  const firstOfGuia = existing.guiaId ? await prisma.pickupRequest.findFirst({ where: { guiaId: existing.guiaId }, orderBy: { seq: "asc" }, select: { id: true } }) : null;
+  const joinedLater = Boolean(firstOfGuia && firstOfGuia.id !== existing.id);
+  const guia = joinedLater ? null : existing.guia;
   if (guia) {
     const line = guia.lines[0];
     const plan = planPickupSync(
@@ -239,7 +278,7 @@ export async function updatePickupRequest(formData: FormData) {
   }
   revalidatePath("/guias/pickups");
   const number = pickupNumber(existing.seq);
-  const guiaNote = !guia ? "" : changed ? ` The pickup order of its AWB follows the correction (${changed} field${changed === 1 ? "" : "s"}).` : " The pickup order of its AWB did not need changes.";
+  const guiaNote = joinedLater ? " It was added to an AWB that already existed, so the AWB is not changed: its own pickup order prints the corrected data." : !guia ? "" : changed ? ` The pickup order of its AWB follows the correction (${changed} field${changed === 1 ? "" : "s"}).` : " The pickup order of its AWB did not need changes.";
   const keptNote = kept.length ? ` Not changed in the AWB, because it already had its own value: ${kept.join(", ")}.` : "";
   back(`Pickup ${number} updated.${guiaNote}${keptNote} The trip request already sent to ACK Freight is not updated by this.`);
 }

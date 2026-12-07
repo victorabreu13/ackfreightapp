@@ -39,14 +39,18 @@ export type PickupFormValues = {
 /** The pickup request form. Saving a new one starts the draft AWB. With saved values it corrects that pickup request. */
 export function PickupForm({
   awbOptions = [],
+  openAwbs = [],
   truckers = [],
   initial,
 }: {
   awbOptions?: Array<{ prefix: string; airline: string; left: number }>;
+  /** The AWBs a new pickup can be added to. */
+  openAwbs?: Array<{ id: string; label: string }>;
   truckers?: string[];
   initial?: PickupFormValues;
 }) {
   const editing = Boolean(initial);
+  const [awbMode, setAwbMode] = useState<"new" | "existing">("new");
   const [client, setClient] = useState(initial?.client ?? "");
   const [shipper, setShipper] = useState(initial?.shipper ?? "");
   const [shipperAddress, setShipperAddress] = useState(initial?.shipperAddress ?? "");
@@ -61,7 +65,7 @@ export function PickupForm({
         <p className="mt-1 text-sm text-muted-foreground">
           {editing
             ? "The pickup order of its AWB follows what you correct here, also when the AWB is already issued, except for fields the AWB already has its own value in. Pieces, kilos, destino and goods of an issued AWB are never changed from here."
-            : "Saving it creates the AWB draft with this data. The pickup order comes from that AWB."}
+            : "Saving it creates the AWB draft with this data, or adds the pickup to an AWB that already exists. Each pickup has its own pickup order."}
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-2">
@@ -176,6 +180,38 @@ export function PickupForm({
         </div>
       </div>
       {editing ? null : (
+        <div className="space-y-3 rounded-md border border-border p-3">
+          <h3 className="font-display text-xl">AWB</h3>
+          <input type="hidden" name="awbMode" value={awbMode} />
+          <div className="flex flex-wrap gap-4 text-sm">
+            <label className="flex items-center gap-2">
+              <input type="radio" name="awbModeChoice" checked={awbMode === "new"} onChange={() => setAwbMode("new")} />
+              Create a new AWB draft
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="awbModeChoice" checked={awbMode === "existing"} onChange={() => setAwbMode("existing")} />
+              Add to an existing AWB
+            </label>
+          </div>
+          {awbMode === "existing" ? (
+            <div className="space-y-1.5">
+              <Label htmlFor="linkGuiaId">AWB this pickup goes on</Label>
+              <select id="linkGuiaId" name="linkGuiaId" required defaultValue="" className="block h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+                <option value="" disabled>
+                  Choose the AWB
+                </option>
+                {openAwbs.map((row) => (
+                  <option key={row.id} value={row.id}>
+                    {row.label}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">For an AWB that collects cargo at several places. The AWB is not changed; this pickup gets its own pickup order, and its warehouse receipts go to the same AWB. Completed AWBs are not listed.</p>
+            </div>
+          ) : null}
+        </div>
+      )}
+      {editing || awbMode === "existing" ? null : (
       <div className="space-y-3 rounded-md border border-border p-3">
         <div>
           <h3 className="font-display text-xl">AWB number (optional)</h3>
@@ -200,7 +236,7 @@ export function PickupForm({
         </div>
       </div>
       )}
-      <Button type="submit">{editing ? "Save pickup" : "Create pickup and AWB draft"}</Button>
+      <Button type="submit">{editing ? "Save pickup" : awbMode === "existing" ? "Create pickup on that AWB" : "Create pickup and AWB draft"}</Button>
     </form>
   );
 }

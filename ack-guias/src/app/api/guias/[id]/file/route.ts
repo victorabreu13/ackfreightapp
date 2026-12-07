@@ -13,6 +13,8 @@ import type { CompanyView } from "@/lib/guias/company-profile";
 import { draftPrintPage } from "@/lib/guias/draft-print-page";
 import { guiaBillToName } from "@/lib/guias/guia-client";
 import { pickupNumberForGuia } from "@/lib/guias/pickup-number";
+import { pickupDocument } from "@/lib/guias/awb-choice";
+import { pickupNumber } from "@/lib/guias/wr";
 import { zipStored } from "@/lib/guias/zip";
 
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
@@ -23,13 +25,18 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const kind = params.get("kind") ?? "";
   const draft = params.get("draft") === "1" && (kind === "awb" || kind === "labels" || kind === "folder-label");
   const labelAwb = (params.get("awb") ?? "").replace(/[^0-9-]/g, "");
-  const document = await prisma.airWaybillDocument.findFirst({
+  const stored = await prisma.airWaybillDocument.findFirst({
     where: { id, ...guiaWhere(user) },
     include: { lines: { orderBy: { sortOrder: "asc" } }, agent: true, guiaClient: true, _count: { select: { houses: true } } },
   });
-  if (!document || document.product !== "guia" || document.agentKey !== "ack") {
+  if (!stored || stored.product !== "guia" || stored.agentKey !== "ack") {
     return NextResponse.json({ error: "AWB not found." }, { status: 404 });
   }
+  // An AWB with several pickups prints the order of the pickup asked for: its PU number and its own data.
+  const pickupId = kind === "pickup" ? (params.get("pickupId") ?? "").trim() : "";
+  const chosenPickup = pickupId ? await prisma.pickupRequest.findFirst({ where: { id: pickupId, guiaId: stored.id } }) : null;
+  const severalPickups = chosenPickup ? (await prisma.pickupRequest.count({ where: { guiaId: stored.id } })) > 1 : false;
+  const document = chosenPickup && severalPickups ? pickupDocument(stored, chosenPickup) : stored;
   const company = await loadCompany("ack").catch((error: unknown) => {
     const message = error instanceof Error ? error.message : "Unknown issuing company";
     return message;
@@ -37,7 +44,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (typeof company === "string") return NextResponse.json({ error: company }, { status: 400 });
   const master = "";
   // The pickup order prints the PU number of its pickup request.
-  const pickupNo = kind === "pickup" && !draft ? await pickupNumberForGuia(document, user.email) : "";
+  const pickupNo = kind === "pickup" && !draft ? (chosenPickup ? pickupNumber(chosenPickup.seq) : await pickupNumberForGuia(document, user.email)) : "";
   const printOptions = (masterLabel = false): GuiaPrintOptions => ({
     email: user.email,
     name: user.name,
