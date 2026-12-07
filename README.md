@@ -166,6 +166,35 @@ QuickBooks uses separate secrets (`QB_PROD_CLIENT_ID`, `QB_PROD_CLIENT_SECRET`, 
 
 To test the nightly summary without waiting, open Cloud Scheduler, find `sendDailyTripSummary`, and click **Run now**.
 
+### Kope inbound AWBs
+
+Kope's tablero publishes a read-only JSON feed of inbound air waybills. A scheduled function, `syncKopeInboundAwbs`, pulls it every 15 minutes. It opens a **Requested** pickup when `pickup_needed` is true (and the AWB is not `delivered`), or when `pickup_needed` is missing and the status is `arriving` or `arrived`. An AWB with `pickup_needed: false`, or a status of `picked_up`, `at_kope`, or `delivered`, is not turned into a new trip — that freight is already on a truck or at Kope. An AWB already on a trip request or a trip log is never created again, including AWBs typed in by hand. Dashes and spaces do not matter (`369-11818682` and `36911818682` are one AWB).
+
+Imported trips are billed to the customer account named **KOPE LOGISTICS** (spacing and dashes are ignored). Pickup is the airline, or `pickup_location` when the feed has one. Delivery is KOPE LOGISTICS. AWBs for the same airline and arrival day share a trip, up to 10 per trip. The feed's `client` (IVI Logistics, Temu, …) is stored on the AWB so that company can be told apart; it is not the billed account. Lines are Loose. No quote is stored.
+
+While a synced trip is still untouched, a new feed `version` updates pieces, weight, and the pickup time. Assigning a driver, or editing the pieces, time, route, or note, freezes that trip. The sync never cancels or deletes a trip. Freight already `picked_up`, `at_kope`, or `delivered` is not turned into a new Requested trip.
+
+The sync stays **off** until an admin turns it on in **Settings → Kope inbound AWBs**. Each run is written to `kopeFeedRuns` and the latest counts are shown there (created, updated, skipped).
+
+The API key is a Cloud Functions secret. It is not in the repo. Create it before deploying functions, or that deploy fails. The CLI prompts for the value; do not put the key in the command, in `.env`, or in git:
+
+```bash
+firebase functions:secrets:set KOPE_FEED_API_KEY
+```
+
+Then deploy functions and rules (rules let admins read the run log), and publish the website so Settings and Track AWBs are on the web app:
+
+```bash
+firebase deploy --only functions,firestore:rules
+npm run deploy:web
+```
+
+To run a sync without waiting 15 minutes, open Cloud Scheduler, find `syncKopeInboundAwbs`, and click **Run now**. Turn the switch on first. There must be exactly one customer account named KOPE LOGISTICS.
+
+Customers see **Track AWBs** on their home screen: requested, assigned, to pickup, loaded / in transit, delivered. A customer sees the trips on their own account. An end customer (IVI, Temu, …) sees only AWBs whose feed client matches their account name, and only if an admin created that customer account. Neither view shows a quote or a billing rate.
+
+Pickups show up on the existing Trips screen in the current iOS build, because they are ordinary trip requests. The Track AWBs screen and the Settings switch are new JavaScript. The website gets them from `npm run deploy:web`. An iPhone on TestFlight gets them from a new build (`npx eas-cli build --platform ios --profile production`, then `npx eas-cli submit --platform ios --profile production`) or from an EAS Update after functions are deployed. Do not publish an update until functions and rules are deployed.
+
 ## 7. Web hosting
 
 `npm run deploy:web` exports the Expo web bundle and deploys Firebase Hosting for project `ack-freight`. Do that only when you mean to publish. The legal pages in `legal/` are copied into the hosting output.

@@ -104,6 +104,19 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // One row per AWB the Kope feed has already imported, so a later sync
+    // cannot create it again. Admins can look; only Cloud Functions write.
+    match /kopeAwbs/{awbKey} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
+    // One document per Kope sync run (created / updated / skipped).
+    match /kopeFeedRuns/{runId} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     // Snapshotted pay for one AWB. The assigned driver can read their own
     // document. Customers cannot. Nobody writes it from the client.
     match /awbPay/{payId} {

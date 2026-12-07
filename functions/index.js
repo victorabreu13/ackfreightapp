@@ -30,7 +30,7 @@ const {
   tripAwbKeys,
 } = require("./awbLogic");
 const { intakeAuthorized, rateLimitDecision, safeEqual, validateIntakePayload } = require("./intake");
-const { matchCustomer, requestDocId, sniffFile, validateGuiasPayload } = require("./guiasIntake");
+const { matchCustomer, normalizeName, requestDocId, sniffFile, validateGuiasPayload } = require("./guiasIntake");
 const { encodeSignatureStrokes, proofsForRequest } = require("./proofs");
 const JSZip = require("jszip");
 const { documentsForRequest, safeName, zipEntryNames } = require("./zipDocs");
@@ -64,6 +64,8 @@ const {
   findDuplicateUld,
   removeTripUldKeys,
 } = require("./uldKeys");
+const { runKopeSync } = require("./kopeSync");
+const { BILLING_CLIENT_NAME, awbsForEndCustomer, SOURCE: KOPE_SOURCE } = require("./kopeFeed");
 
 admin.initializeApp();
 
@@ -85,6 +87,9 @@ const GUIAS_SHARED_SECRET = defineSecret("GUIAS_SHARED_SECRET");
 // Reads AWB documents (pieces / weight) in the bulk upload. Without it the app just asks the person to type them.
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY");
 const GOOGLE_MAPS_ROUTES_API_KEY = defineSecret("GOOGLE_MAPS_ROUTES_API_KEY");
+// Read-only key for Kope's inbound AWB feed. Set it before deploying functions
+// (`firebase functions:secrets:set KOPE_FEED_API_KEY`). Never commit the value.
+const KOPE_FEED_API_KEY = defineSecret("KOPE_FEED_API_KEY");
 
 // Switch back to "sandbox" any time to test again — the sandbox secrets
 // (QB_CLIENT_ID/QB_CLIENT_SECRET) are untouched and still live in Secret
@@ -3878,4 +3883,58 @@ exports.adjustAwbPay = onCall({ invoker: "public" }, async (request) => {
     at: adjustment.at,
   });
   return { adjustment };
+});
+
+// Pull Kope's inbound AWBs every 15 minutes and open a Requested pickup for
+// each one that still needs a truck and is not already on a trip. Off until
+// an admin turns it on (config/kopeFeed.enabled). The key lives in Secret
+// Manager, not in the repo.
+exports.syncKopeInboundAwbs = onSchedule(
+  {
+    schedule: "every 15 minutes",
+    timeZone: TIME_ZONE,
+    secrets: [KOPE_FEED_API_KEY],
+    timeoutSeconds: 300,
+    memory: "512MiB",
+    maxInstances: 1,
+  },
+  async () => {
+    await runKopeSync({
+      db: admin.firestore(),
+      apiKey: KOPE_FEED_API_KEY.value(),
+      now: Date.now(),
+      prepare: async (db) => {
+        await ensureAwbKeysBackfilled(db);
+        await ensureTripAwbKeysBackfilled(db);
+      },
+    });
+  }
+);
+
+exports.setKopeFeedEnabled = onCall({ invoker: "public" }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Must be signed in.");
+  await requireAdmin(request.auth.uid);
+  const enabled = !!(request.data && request.data.enabled === true);
+  await admin.firestore().collection("config").doc("kopeFeed").set(
+    { enabled, updatedAt: Date.now(), updatedBy: request.auth.uid },
+    { merge: true }
+  );
+  return { enabled };
+});
+
+// End customers of Kope (IVI, Temu, …) see only AWBs whose feed client matches
+// their account name. KOPE LOGISTICS itself reads its own trip requests, so
+// this returns nothing for that account. No rates, notes, or emails.
+exports.getMyAwbTracking = onCall({ invoker: "public", timeoutSeconds: 60 }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Must be signed in.");
+  const db = admin.firestore();
+  const userSnap = await db.collection("users").doc(request.auth.uid).get();
+  const user = userSnap.data() || {};
+  if (user.role !== "customer") throw new HttpsError("permission-denied", "Customers only.");
+  const name = String(user.name || "");
+  if (normalizeName(name).length < 3 || normalizeName(name) === normalizeName(BILLING_CLIENT_NAME)) {
+    return { awbs: [] };
+  }
+  const snap = await db.collection("tripRequests").where("source", "==", KOPE_SOURCE).get();
+  return { awbs: awbsForEndCustomer(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })), name) };
 });

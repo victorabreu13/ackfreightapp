@@ -56,6 +56,8 @@ export default function TripRequestDetailScreen({ route, navigation }: any) {
   const hasDriver = request.status === "assigned" || request.awbLines.some((l) => !!l.assignedDriverId);
   const addOnly = tooBigToEdit || hasDriver;
   const locked = LOCKED_STATUSES.includes(request.status) || addOnly;
+  // Kope pickups are created with no price. Don't show a quote or the customer's billing rate.
+  const showQuote = request.source !== "kope-feed";
 
   // Live-subscribed so status changes and driver location pings show up
   // without needing to back out and reopen this screen. TripRequestForm
@@ -131,7 +133,11 @@ export default function TripRequestDetailScreen({ route, navigation }: any) {
 
       {locked ? (
         <>
-          <TripRequestReadOnly request={request} editableDocs={request.status !== "cancelled"} />
+          <TripRequestReadOnly
+            request={request}
+            editableDocs={request.status !== "cancelled"}
+            showQuote={showQuote}
+          />
           {(request.status === "in_progress" || (addOnly && ["submitted", "assigned"].includes(request.status))) && (
             <AddAwbSection requestId={request.id} />
           )}
@@ -168,8 +174,9 @@ export default function TripRequestDetailScreen({ route, navigation }: any) {
             }}
             submitLabel="Save Changes"
             onSubmit={handleSubmit}
-            billing={request.quoteStatus ? null : profile}
-            storedQuote={request.quoteStatus ? request : null}
+            showQuote={showQuote}
+            billing={showQuote && !request.quoteStatus ? profile : null}
+            storedQuote={showQuote && request.quoteStatus ? request : null}
             footer={
               <TouchableOpacity style={styles.cancelButton} onPress={confirmCancel}>
                 <Text style={styles.cancelButtonText}>Cancel Request</Text>
