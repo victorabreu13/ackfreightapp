@@ -110,7 +110,7 @@ export default async function GuiaDocumentsPage({
     <div className="space-y-6">
       <div>
         <GuiaEyebrow />
-        <h1 className="font-display text-4xl">Documentos</h1>
+        <h1 className="font-display text-4xl">Documents</h1>
         <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
           {accountingCompany
             ? "Only your company documents."
@@ -215,7 +215,7 @@ export default async function GuiaDocumentsPage({
       ) : (
         <div className="space-y-4">
           {visible.map((folder) => (
-            <details key={folder.client} open className="rounded-lg border border-border bg-card">
+            <details key={folder.client} open={guiaFiltered || undefined} className="rounded-lg border border-border bg-card">
               <summary className="flex cursor-pointer flex-wrap items-baseline gap-x-3 px-4 py-3">
                 <span className="font-display text-2xl">{folder.client}</span>
                 <span className="text-sm text-muted-foreground">

@@ -126,6 +126,6 @@ export async function removeOrphanDocuments(formData: FormData) {
   ]);
   revalidatePath("/guias/documents");
   documentsRedirect(
-    `removed=${encodeURIComponent(`${awb}: ${removed.count} ${removed.count === 1 ? "documento eliminado" : "documentos eliminados"}.${stock.count ? " The AWB number went back to stock." : ""}`)}`,
+    `removed=${encodeURIComponent(`${awb}: ${removed.count} ${removed.count === 1 ? "document removed" : "documents removed"}.${stock.count ? " The AWB number went back to stock." : ""}`)}`,
   );
 }

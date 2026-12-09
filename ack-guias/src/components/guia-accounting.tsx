@@ -93,7 +93,7 @@ export function GuiaAccountingView({
         qboDocNumber={qboDocNumber}
       />
       <section className="space-y-3 rounded-lg border border-border bg-card p-4">
-        <h2 className="font-display text-2xl">Documentos</h2>
+        <h2 className="font-display text-2xl">Documents</h2>
         <div className="grid gap-2 sm:grid-cols-2">
           {files.map((kind) => {
             const needsIssue = (kind === "awb" || kind === "labels") && !issued;
