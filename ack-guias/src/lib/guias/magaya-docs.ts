@@ -217,6 +217,13 @@ function block(doc: Doc, text: string, x: number, y: number, size: number, width
   doc.fillColor(color).font("Helvetica").fontSize(size).text(value, x, y, { width, height: 92 });
 }
 
+/** What the pickup order prints in Tracking number / AWB: the AWB, the reference AWB of the pickup, or both. */
+export function trackingText(awb: string, reference: string | null | undefined): string {
+  const ref = plain(reference);
+  if (!ref || ref === awb) return awb;
+  return awb ? `${awb} / REF ${ref}` : ref;
+}
+
 /** Magaya pick up order (KPU2009 / KPU1898). */
 export async function renderMagayaPickup(
   document: GuiaRecord,
@@ -280,7 +287,7 @@ export async function renderMagayaPickup(
     put(doc, trucker, 410, 124, 9, "Helvetica", "#000000", 180);
     put(doc, "PRO number", 410, 142, 7, "Helvetica", GREY);
     put(doc, "Tracking number / AWB", 410, 169, 7, "Helvetica", GREY);
-    put(doc, awb, 410, 180, 9);
+    put(doc, trackingText(awb, options.referenceAwb), 410, 180, 9, "Helvetica", "#000000", 186);
     put(doc, "Supplier", 410, 196, 7, "Helvetica", GREY);
     if (truckerPhone) put(doc, `Phone: ${truckerPhone}`, 410, 206, 8);
 

@@ -12,7 +12,7 @@ import { GUIA_FILE_KINDS, guiaFileName, renderGuiaPdf, type GuiaFileKind, type G
 import type { CompanyView } from "@/lib/guias/company-profile";
 import { draftPrintPage } from "@/lib/guias/draft-print-page";
 import { guiaBillToName } from "@/lib/guias/guia-client";
-import { pickupNumberForGuia } from "@/lib/guias/pickup-number";
+import { pickupNumberForGuia, pickupReferenceForGuia } from "@/lib/guias/pickup-number";
 import { pickupDocument } from "@/lib/guias/awb-choice";
 import { pickupNumber } from "@/lib/guias/wr";
 import { zipStored } from "@/lib/guias/zip";
@@ -45,6 +45,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const master = "";
   // The pickup order prints the PU number of its pickup request.
   const pickupNo = kind === "pickup" && !draft ? (chosenPickup ? pickupNumber(chosenPickup.seq) : await pickupNumberForGuia(document, user.email)) : "";
+  const referenceAwb = kind === "pickup" ? (chosenPickup ? chosenPickup.referenceAwb : await pickupReferenceForGuia(document.id)) : null;
   const printOptions = (masterLabel = false): GuiaPrintOptions => ({
     email: user.email,
     name: user.name,
@@ -54,6 +55,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     seal: params.get("seal") ?? document.seal,
     driver: params.get("driver") ?? document.driverName,
     pickupNumber: pickupNo,
+    referenceAwb,
     masterLabel,
     draft,
     labelAwb,

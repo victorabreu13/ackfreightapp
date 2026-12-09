@@ -730,6 +730,8 @@ model PickupRequest {
   truckerPhone   String?
   driverName     String?
   notes          String?             @db.Text
+  /// An AWB typed only to print on the pickup order. It is not taken from the stock and does not change the AWB.
+  referenceAwb   String?
   guiaId         String?
   guia           AirWaybillDocument? @relation(fields: [guiaId], references: [id], onDelete: SetNull)
   receipts       WarehouseReceipt[]

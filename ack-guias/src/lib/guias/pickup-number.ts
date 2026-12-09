@@ -6,6 +6,12 @@ import { pickupNumber } from "@/lib/guias/wr";
  * The PU number a pickup order prints, the same one the pickup request has in Pickup requests. An AWB that has no pickup
  * request yet gets one here, so the pickup order always carries a PU number that exists in the system.
  */
+/** The reference AWB of the first pickup of an AWB, for the pickup order printed from the AWB. */
+export async function pickupReferenceForGuia(guiaId: string): Promise<string | null> {
+  const first = await prisma.pickupRequest.findFirst({ where: { guiaId }, orderBy: { seq: "asc" }, select: { referenceAwb: true } });
+  return first?.referenceAwb ?? null;
+}
+
 export async function pickupNumberForGuia(
   document: {
     id: string;

@@ -68,6 +68,7 @@ export async function savePickupRequest(formData: FormData) {
     truckerPhone: text(formData.get("truckerPhone")) || null,
     driverName: text(formData.get("driverName")) || null,
     notes: area(formData.get("notes")) || null,
+    referenceAwb: text(formData.get("referenceAwb")).toUpperCase().slice(0, 40) || null,
   };
   if (text(formData.get("awbMode")) === "existing") {
     const guiaId = text(formData.get("linkGuiaId"));
@@ -221,6 +222,7 @@ export async function updatePickupRequest(formData: FormData) {
     truckerPhone: text(formData.get("truckerPhone")) || null,
     driverName: text(formData.get("driverName")) || null,
     notes: area(formData.get("notes")) || null,
+    referenceAwb: text(formData.get("referenceAwb")).toUpperCase().slice(0, 40) || null,
   };
   const fieldsOf = (row: PickupFields): PickupFields => ({
     shipperName: row.shipperName,

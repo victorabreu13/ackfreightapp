@@ -28,6 +28,8 @@ export type GuiaPrintOptions = {
   driver?: string | null;
   /** The PU number of the pickup request, printed on the pickup order. Without it the old KPU number of the AWB is used. */
   pickupNumber?: string | null;
+  /** The reference AWB of the pickup request. It prints on the pickup order only. */
+  referenceAwb?: string | null;
   now?: Date;
   /** Master labels use the shipment AWB, master carrier, and destination MIA. */
   masterLabel?: boolean;

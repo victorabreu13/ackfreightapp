@@ -34,6 +34,8 @@ export type PickupFormValues = {
   truckerPhone: string;
   driverName: string;
   notes: string;
+  /** An AWB that only prints on the pickup order. */
+  referenceAwb: string;
 };
 
 /** The pickup request form. Saving a new one starts the draft AWB. With saved values it corrects that pickup request. */
@@ -173,6 +175,11 @@ export function PickupForm({
             <Label htmlFor="driverName">Chofer</Label>
             <Input id="driverName" name="driverName" defaultValue={initial?.driverName} />
           </div>
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="referenceAwb">Reference AWB (optional)</Label>
+          <Input id="referenceAwb" name="referenceAwb" defaultValue={initial?.referenceAwb} maxLength={40} placeholder="729-12345675" className="font-mono" />
+          <p className="text-xs text-muted-foreground">Only prints on the pickup order. It is not taken from the stock and does not change the AWB.</p>
         </div>
         <div className="space-y-1.5 md:col-span-2">
           <Label htmlFor="notes">Notas</Label>

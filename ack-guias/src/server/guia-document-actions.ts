@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { loadCompany } from "@/lib/guias/company";
 import { backupStoredDocument, guiaAwbFolder, importGuiaPdf, parseImport, publishRenderedPdf } from "@/lib/guias/document-log";
 import { guiaBillToName } from "@/lib/guias/guia-client";
-import { pickupNumberForGuia } from "@/lib/guias/pickup-number";
+import { pickupNumberForGuia, pickupReferenceForGuia } from "@/lib/guias/pickup-number";
 import { GUIA_FILE_KINDS, guiaFileName, renderGuiaPdf, type GuiaFileKind } from "@/lib/guias/files";
 
 function text(value: FormDataEntryValue | null): string {
@@ -76,6 +76,7 @@ export async function retryGuiaDocument(formData: FormData) {
     const master = "";
     const bytes = await renderGuiaPdf(row.kind as GuiaFileKind, document, company, {
       pickupNumber: row.kind === "pickup" ? await pickupNumberForGuia(document, user.email) : null,
+      referenceAwb: row.kind === "pickup" ? await pickupReferenceForGuia(document.id) : null,
       email: user.email,
       name: user.name,
       trucker: document.truckerName,

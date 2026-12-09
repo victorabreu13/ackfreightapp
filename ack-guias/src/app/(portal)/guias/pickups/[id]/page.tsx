@@ -52,6 +52,7 @@ export default async function EditPickupPage({
     truckerPhone: text(request.truckerPhone),
     driverName: text(request.driverName),
     notes: text(request.notes),
+    referenceAwb: text(request.referenceAwb),
   };
 
   return (

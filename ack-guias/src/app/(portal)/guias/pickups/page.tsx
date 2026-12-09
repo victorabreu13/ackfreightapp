@@ -155,6 +155,7 @@ export default async function PickupsPage({ searchParams }: { searchParams: Prom
                         <Link href={`/guias/${request.guia.id}`} className="underline-offset-2 hover:underline">
                           {request.guia.awb || "Draft"}
                         </Link>
+                        {request.referenceAwb ? <span className="font-mono text-xs text-muted-foreground">Ref {request.referenceAwb}</span> : null}
                         {request.truckerName ? (
                           <a href={`/api/guias/${request.guia.id}/file?kind=pickup&pickupId=${request.id}`} target="_blank" rel="noreferrer" className="text-xs underline-offset-2 hover:underline">
                             Pickup order (PDF)
