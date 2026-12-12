@@ -46,7 +46,7 @@ const { bulkRequestDoc, cleanBulkRequest } = require("./bulkRequest");
 const AnthropicSdk = require("@anthropic-ai/sdk");
 const awbExtract = require("./awbExtract");
 const { cleanDetailChanges, planReopen, planTripLogFollow, planUpdateAwbDetails } = require("./awbDetails");
-const { planCargoStatus } = require("./cargoStatus");
+const { planCargoStatus, readyForPickupNotices, readyForPickupText } = require("./cargoStatus");
 const { cleanAgreement, offerForDriver, publicOffer } = require("./driverPay");
 const { estimateRoute, haversineMiles } = require("./routeEstimate");
 const {
@@ -788,6 +788,30 @@ exports.onTripRequestAssigned = onDocumentUpdated(
     );
   }
 );
+
+// When dispatch or the customer sets an AWB's cargo status to "ready for pick up", the driver
+// assigned to that AWB gets a push. Saving the same status again, or any other status, tells nobody.
+exports.onCargoReadyForPickup = onDocumentUpdated("tripRequests/{requestId}", async (event) => {
+  const before = event.data?.before?.data();
+  const after = event.data?.after?.data();
+  const notices = readyForPickupNotices(before, after);
+  if (notices.length === 0) return;
+  const db = admin.firestore();
+  for (const notice of notices) {
+    try {
+      const driver = (await db.collection("users").doc(notice.driverId).get()).data();
+      if (!driver || driver.active === false || !driver.pushToken) continue;
+      await sendExpoPush(
+        [driver.pushToken],
+        "Ready for pick up",
+        readyForPickupText(after, notice.awbNumbers),
+        { type: "cargoReadyForPickup", requestId: event.params.requestId }
+      );
+    } catch (err) {
+      logger.error("Telling the driver the cargo is ready for pick up failed:", err);
+    }
+  }
+});
 
 // Snapshots driver pay when dispatch assigns a line, and tells on-duty
 // drivers when a line lands on the board. Route miles are cached on the
