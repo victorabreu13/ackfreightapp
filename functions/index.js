@@ -66,6 +66,7 @@ const {
 } = require("./uldKeys");
 const { runKopeSync } = require("./kopeSync");
 const { BILLING_CLIENT_NAME, awbsForEndCustomer, SOURCE: KOPE_SOURCE } = require("./kopeFeed");
+const { DISPATCH_WRITE_API_KEY, dispatchApiHandler } = require("./dispatchApi");
 
 admin.initializeApp();
 
@@ -3962,3 +3963,18 @@ exports.getMyAwbTracking = onCall({ invoker: "public", timeoutSeconds: 60 }, asy
   const snap = await db.collection("tripRequests").where("source", "==", KOPE_SOURCE).get();
   return { awbs: awbsForEndCustomer(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })), name) };
 });
+
+// Keyed write API for the dispatch assistant. Separate secret from the read API.
+// It does not email the customer; driver pushes still come from the existing
+// trip-request triggers when the written documents change.
+exports.dispatchApi = onRequest(
+  {
+    secrets: [DISPATCH_WRITE_API_KEY],
+    invoker: "public",
+    cors: false,
+    memory: "1GiB",
+    timeoutSeconds: 120,
+    maxInstances: 10,
+  },
+  (req, res) => dispatchApiHandler(req, res)
+);
