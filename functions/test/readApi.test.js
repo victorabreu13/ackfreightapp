@@ -173,6 +173,7 @@ async function call(handler, opts = {}) {
     url: opts.url || path,
     headers,
     query: opts.query === undefined ? {} : opts.query,
+    body: opts.body,
     get(name) {
       return this.headers[String(name).toLowerCase()] || "";
     },
@@ -191,6 +192,9 @@ async function call(handler, opts = {}) {
     },
     json(obj) {
       this.body = obj;
+      this.headersSent = true;
+    },
+    end() {
       this.headersSent = true;
     },
   };
@@ -884,5 +888,174 @@ describe("readApi http", () => {
     assert.equal(failed.statusCode, 500);
     assert.deepEqual(failed.body, { error: "internal" });
     assertPublic(failed.body, "internal");
+  });
+});
+
+describe("readApi MCP", { concurrency: false }, () => {
+  const TOOL_NAMES = [
+    "ack_summary",
+    "ack_trip_requests_list",
+    "ack_trip_requests_get",
+    "ack_awbs_list",
+    "ack_awbs_get",
+    "ack_trips_list",
+    "ack_trips_get",
+    "ack_drivers_list",
+    "ack_customers_list",
+  ];
+
+  function rpc(method, params, id) {
+    const msg = { jsonrpc: "2.0", method: method };
+    if (id !== null) msg.id = id === undefined ? 1 : id;
+    if (params !== undefined) msg.params = params;
+    return msg;
+  }
+
+  function toolData(res) {
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.equal(res.body.result.isError, false);
+    assert.equal(res.body.result.content[0].type, "text");
+    return JSON.parse(res.body.result.content[0].text);
+  }
+
+  it("speaks JSON-RPC, lists tools, and reads summary and AWBs without a key", async () => {
+    const previous = process.env.MCP_REQUIRE_KEY;
+    delete process.env.MCP_REQUIRE_KEY;
+    try {
+      const db = richDb();
+      const handler = handlerFor(db);
+      const init = await call(handler, {
+        method: "POST",
+        path: "/mcp",
+        body: rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {} }),
+      });
+      assert.equal(init.statusCode, 200);
+      assertNoStore(init);
+      assert.equal(init.headersOut["access-control-allow-origin"], "*");
+      assert.equal(init.body.result.protocolVersion, "2025-03-26");
+      assert.equal(init.body.result.serverInfo.name, "ack-trucking-read-mcp");
+      assert.equal(init.body.result.capabilities.tools.listChanged, false);
+
+      const fallback = await call(handler, {
+        method: "POST",
+        path: "/readApi/mcp",
+        body: rpc("initialize", { protocolVersion: "1999-01-01" }),
+      });
+      assert.equal(fallback.body.result.protocolVersion, "2025-11-25");
+
+      const noted = await call(handler, {
+        method: "POST",
+        path: "/mcp",
+        body: { jsonrpc: "2.0", method: "notifications/initialized" },
+      });
+      assert.equal(noted.statusCode, 202);
+      assert.equal(noted.body, undefined);
+
+      const ping = await call(handler, { method: "POST", path: "/mcp", body: rpc("ping") });
+      assert.deepEqual(ping.body.result, {});
+
+      const listed = await call(handler, { method: "POST", path: "/mcp", body: rpc("tools/list") });
+      assert.deepEqual(
+        listed.body.result.tools.map((tool) => tool.name),
+        TOOL_NAMES
+      );
+      assert.equal(listed.body.result.tools[0].annotations.readOnlyHint, true);
+      assert.equal(listed.body.result.tools[0].run, undefined);
+
+      const summary = await call(handler, {
+        method: "POST",
+        path: "/mcp",
+        body: rpc("tools/call", { name: "ack_summary", arguments: JUNE }),
+      });
+      assertPublic(summary.body, "mcp summary");
+      const summaryData = toolData(summary);
+      assert.equal(summaryData.data.money.sale, 1234.56);
+      assert.equal(summaryData.data.money.cost, 44);
+      assert.equal(summaryData.data.money.profit, 1190.56);
+      assert.equal(summaryData.data.trip_requests.by_stage.invoiced, 1);
+
+      const awbs = await call(handler, {
+        method: "POST",
+        path: "/mcp",
+        body: rpc("tools/call", { name: "ack_awbs_list", arguments: { ...JUNE, awb: "111-222" } }),
+      });
+      assertPublic(awbs.body, "mcp awbs");
+      const awbData = toolData(awbs);
+      assert.equal(awbData.total_matches, 1);
+      assert.equal(awbData.data[0].requestProfit, 1190.56);
+      assert.equal(awbData.data[0].pay.cost, 44);
+      assert.equal(awbData.data[0].has_awb_file, true);
+      assert.equal(awbData.data[0].billRate, 77.25);
+
+      const one = await call(handler, {
+        method: "POST",
+        path: "/mcp",
+        body: rpc("tools/call", { name: "ack_awbs_get", arguments: { ref: "111-222" } }),
+      });
+      assertPublic(one.body, "mcp awb");
+      assert.equal(toolData(one).data.awbKey, "111222");
+
+      const missing = await call(handler, {
+        method: "POST",
+        path: "/mcp",
+        body: rpc("tools/nope"),
+      });
+      assert.equal(missing.statusCode, 200);
+      assert.equal(missing.body.error.code, -32601);
+
+      const bad = await call(handler, { method: "POST", path: "/mcp", body: "{not json" });
+      assert.equal(bad.statusCode, 400);
+      assert.equal(bad.body.error.code, -32700);
+
+      const getMcp = await call(handler, { method: "GET", path: "/mcp" });
+      assert.equal(getMcp.statusCode, 405);
+      assert.equal(getMcp.headersOut.allow, "POST, OPTIONS");
+
+      const options = await call(handler, { method: "OPTIONS", path: "/mcp" });
+      assert.equal(options.statusCode, 204);
+      assert.equal(options.headersOut["access-control-allow-origin"], "*");
+      assert.match(options.headersOut["access-control-allow-headers"], /Authorization/);
+
+      const rest = await call(handler, { path: "/summary", query: JUNE });
+      assert.equal(rest.statusCode, 401);
+      const posted = await call(handler, { method: "POST", path: "/health" });
+      assert.equal(posted.statusCode, 405);
+      assert.equal(posted.headersOut.allow, "GET");
+      assert.equal(db.writes.length, 0);
+    } finally {
+      if (previous === undefined) delete process.env.MCP_REQUIRE_KEY;
+      else process.env.MCP_REQUIRE_KEY = previous;
+    }
+  });
+
+  it("requires the bearer key only when MCP_REQUIRE_KEY is on", async () => {
+    const previous = process.env.MCP_REQUIRE_KEY;
+    process.env.MCP_REQUIRE_KEY = "true";
+    try {
+      const db = richDb();
+      const handler = handlerFor(db);
+      const locked = await call(handler, { method: "POST", path: "/mcp", body: rpc("tools/list") });
+      assert.equal(locked.statusCode, 401);
+      assert.equal(locked.body.error.code, -32001);
+      assert.equal(locked.headersOut["access-control-allow-origin"], "*");
+
+      const wrong = await call(handler, { method: "POST", path: "/mcp", key: "nope", body: rpc("tools/list") });
+      assert.equal(wrong.statusCode, 401);
+
+      const opened = await call(handler, { method: "POST", path: "/mcp", key: KEY, body: rpc("tools/list") });
+      assert.equal(opened.statusCode, 200);
+      assert.equal(opened.body.result.tools.length, TOOL_NAMES.length);
+
+      const rest = await call(handler, { path: "/customers" });
+      assert.equal(rest.statusCode, 401);
+      assert.deepEqual(rest.body, { error: "unauthorized" });
+      const authed = await call(handler, { path: "/customers", key: KEY });
+      assert.equal(authed.statusCode, 200);
+      assert.equal(authed.body.data.find((row) => row.uid === "c1").billRate, 77.25);
+      assert.equal(db.writes.length, 0);
+    } finally {
+      if (previous === undefined) delete process.env.MCP_REQUIRE_KEY;
+      else process.env.MCP_REQUIRE_KEY = previous;
+    }
   });
 });

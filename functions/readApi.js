@@ -1,13 +1,19 @@
 // Read-only HTTP API for trip and AWB reports.
-// GET and HEAD only. Firestore access is limited to reads.
-// Sale, cost, profit, and rates are included. Passwords, tokens, file links,
-// GPS coordinates, chats, and license numbers are not.
+// REST routes are GET and HEAD only. POST is accepted only on /mcp, and that
+// route only reads. Sale, cost, profit, and rates are included. Passwords,
+// tokens, file links, GPS coordinates, chats, and license numbers are not.
 
 const crypto = require("crypto");
-const { defineSecret } = require("firebase-functions/params");
+const { defineSecret, defineString } = require("firebase-functions/params");
 const { cleanAgreement } = require("./driverPay");
 
 const READ_API_KEY = defineSecret("ACK_TRUCKING_READ_API_KEY");
+// Firebase string param, read from the MCP_REQUIRE_KEY environment variable.
+// Default "false" so deploy does not prompt. Only 1, true, yes, or on lock /mcp.
+const MCP_REQUIRE_KEY = defineString("MCP_REQUIRE_KEY", {
+  default: "false",
+  description: "When 1, true, yes, or on, POST /mcp requires the read API bearer key. Default false.",
+});
 
 const TIME_ZONE = "America/New_York";
 const MAX_DAYS = 92;
@@ -1145,6 +1151,14 @@ function openApiDocument() {
           responses: { 200: { description: "OpenAPI 3 document" } },
         },
       },
+      "/mcp": {
+        post: {
+          summary: "Stateless MCP endpoint (Streamable HTTP, JSON-RPC 2.0)",
+          description:
+            "Tools mirror the GET routes, including sale, cost, profit, and rates. No bearer key unless MCP_REQUIRE_KEY is 1, true, yes, or on. REST routes still require the key.",
+          responses: { 200: { description: "JSON-RPC result" }, 401: { description: "Key required and missing" } },
+        },
+      },
       "/trip-requests": {
         get: {
           security: [{ bearer: [] }],
@@ -1514,8 +1528,351 @@ async function dispatch(db, route, q, nowMs, res) {
   return send(res, 404, { error: "not_found" });
 }
 
+const MCP_PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const MCP_CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
+  "Access-Control-Expose-Headers": "Mcp-Session-Id",
+};
+
+function mcpKeyRequired() {
+  let raw = "";
+  try {
+    raw = String(MCP_REQUIRE_KEY.value() || "");
+  } catch (err) {
+    raw = "";
+  }
+  return /^(1|true|yes|on)$/i.test(raw.trim());
+}
+
+function strProp(description, extra) {
+  const out = { type: "string", description: description };
+  if (extra) {
+    for (const key of Object.keys(extra)) out[key] = extra[key];
+  }
+  return out;
+}
+
+const MCP_LIST_PROPS = {
+  from: strProp("Start date, YYYY-MM-DD (America/New_York, inclusive) or ISO-8601."),
+  to: strProp("End date, YYYY-MM-DD (America/New_York, inclusive) or ISO-8601. Span is at most 92 days."),
+  date_field: {
+    type: "string",
+    enum: ["tripDate", "updatedAt", "submittedAt"],
+    description: "Which date from/to apply to. Default tripDate (trips.date on trip logs; submittedAt on trip logs uses createdAt).",
+  },
+  limit: { type: "integer", minimum: 1, maximum: 200, description: "Rows per page, default 50, max 200." },
+  cursor: strProp("next_cursor from the previous page."),
+  stage: strProp("Comma list: requested, assigned, to_pickup, in_transit, delivered, invoiced, cancelled."),
+  status: strProp("Raw trip-request status. Comma list: submitted, assigned, in_progress, completed, invoiced, cancelled."),
+  customer: strProp("Customer name contains."),
+  driver: strProp("Driver name contains, or exact driver uid."),
+  awb: strProp("AWB number. Dashes and spaces are ignored."),
+  source: { type: "string", enum: ["kope", "guias", "manual"], description: "kope import, ACK Guías intake, or typed in by hand." },
+  end_customer: strProp("Kope end customer name contains (IVI, Temu, and similar)."),
+};
+
+function mcpProps(names) {
+  const out = {};
+  for (const name of names) out[name] = MCP_LIST_PROPS[name];
+  return out;
+}
+
+const MCP_DATE_FILTERS = ["from", "to", "date_field", "limit", "cursor", "stage", "status", "customer", "driver", "awb", "source", "end_customer"];
+const MCP_SUMMARY_FILTERS = ["from", "to", "date_field", "stage", "status", "customer", "driver", "awb", "source", "end_customer"];
+const MCP_TRIP_FILTERS = ["from", "to", "date_field", "limit", "cursor", "driver", "awb"];
+const MCP_DRIVER_FILTERS = ["driver", "limit", "cursor"];
+const MCP_CUSTOMER_FILTERS = ["customer", "limit", "cursor"];
+
+function mcpAnnotations(title) {
+  return {
+    title: title,
+    readOnlyHint: true,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  };
+}
+
+function mcpTool(name, title, description, properties, required, run) {
+  return {
+    name: name,
+    description: description,
+    inputSchema: { type: "object", properties: properties, required: required, additionalProperties: false },
+    annotations: mcpAnnotations(title),
+    run: run,
+  };
+}
+
+function badRequest(message) {
+  const err = new Error(message);
+  err.badRequest = true;
+  return err;
+}
+
+function queryFrom(args, allowed) {
+  const query = {};
+  for (const key of allowed) {
+    const value = args[key];
+    if (value === undefined || value === null || value === "") continue;
+    if (typeof value !== "string" && typeof value !== "number" && typeof value !== "boolean") {
+      throw badRequest(key + " must be a string or number");
+    }
+    query[key] = String(value);
+  }
+  return query;
+}
+
+function refOf(args) {
+  const ref = args && args.ref;
+  if (typeof ref !== "string" && typeof ref !== "number") throw badRequest("ref is required");
+  const textValue = String(ref).trim();
+  if (!textValue) throw badRequest("ref is required");
+  return textValue;
+}
+
+function captureResponse() {
+  return {
+    statusCode: 200,
+    headersSent: false,
+    headersOut: {},
+    body: undefined,
+    setHeader(name, value) {
+      this.headersOut[String(name).toLowerCase()] = value;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(obj) {
+      this.body = obj;
+      this.headersSent = true;
+    },
+  };
+}
+
+async function runRead(db, nowMs, routeName, id, query) {
+  const captured = captureResponse();
+  await dispatch(db, { name: routeName, id: id }, query || {}, nowMs, captured);
+  return captured;
+}
+
+function mcpTools(db, nowMs) {
+  const refSchema = { ref: strProp("Record id, or an AWB number with or without dashes.") };
+  const moneyNote = " Money is included (sale, cost, profit, rates). Passwords, tokens, email, file links, GPS, chats, and license numbers are not.";
+  return [
+    mcpTool(
+      "ack_summary",
+      "Summary counts and profit",
+      "Counts of trip requests by stage, customer, driver, and end customer for a date window, plus sale, cost, and profit. At most 92 days; omit from/to for the last 92 days in America/New_York." + moneyNote,
+      mcpProps(MCP_SUMMARY_FILTERS),
+      [],
+      (args) => runRead(db, nowMs, "summary", undefined, queryFrom(args, MCP_SUMMARY_FILTERS))
+    ),
+    mcpTool(
+      "ack_trip_requests_list",
+      "List trip requests",
+      "Trip requests in a date window, newest trip date first, with AWB lines, sale, cost, and profit." + moneyNote,
+      mcpProps(MCP_DATE_FILTERS),
+      [],
+      (args) => runRead(db, nowMs, "tripRequests", undefined, queryFrom(args, MCP_DATE_FILTERS))
+    ),
+    mcpTool(
+      "ack_trip_requests_get",
+      "Get one trip request",
+      "One trip request by id, with AWB lines, linked trip logs, sale, cost, and profit." + moneyNote,
+      refSchema,
+      ["ref"],
+      (args) => runRead(db, nowMs, "tripRequest", refOf(args), {})
+    ),
+    mcpTool(
+      "ack_awbs_list",
+      "List AWB lines",
+      "One row per AWB line across trip requests. requestSale and requestProfit repeat on every row of a request: sum sale once per requestId, and sum pay.cost per line." + moneyNote,
+      mcpProps(MCP_DATE_FILTERS),
+      [],
+      (args) => runRead(db, nowMs, "awbs", undefined, queryFrom(args, MCP_DATE_FILTERS))
+    ),
+    mcpTool(
+      "ack_awbs_get",
+      "Get one AWB",
+      "All lines and trip logs for one AWB. Dashes and spaces are optional. Cancelled requests drop their AWB index, so they are not returned here." + moneyNote,
+      refSchema,
+      ["ref"],
+      (args) => runRead(db, nowMs, "awb", refOf(args), {})
+    ),
+    mcpTool(
+      "ack_trips_list",
+      "List trip logs",
+      "Driver trip logs. cost is that driver's profile rate applied to the log. paid and invoiced are booleans." + moneyNote,
+      mcpProps(MCP_TRIP_FILTERS),
+      [],
+      (args) => runRead(db, nowMs, "trips", undefined, queryFrom(args, MCP_TRIP_FILTERS))
+    ),
+    mcpTool(
+      "ack_trips_get",
+      "Get one trip log",
+      "One driver trip log by id, with the profile-rate cost." + moneyNote,
+      refSchema,
+      ["ref"],
+      (args) => runRead(db, nowMs, "trip", refOf(args), {})
+    ),
+    mcpTool(
+      "ack_drivers_list",
+      "List drivers",
+      "Drivers with uid, name, active, onDuty, pay rate, daily minimum, and pay agreement. No email or tokens." + moneyNote,
+      mcpProps(MCP_DRIVER_FILTERS),
+      [],
+      (args) => runRead(db, nowMs, "drivers", undefined, queryFrom(args, MCP_DRIVER_FILTERS))
+    ),
+    mcpTool(
+      "ack_customers_list",
+      "List customers",
+      "Customers with uid, name, active, billType, and billRate. No email or QuickBooks customer id." + moneyNote,
+      mcpProps(MCP_CUSTOMER_FILTERS),
+      [],
+      (args) => runRead(db, nowMs, "customers", undefined, queryFrom(args, MCP_CUSTOMER_FILTERS))
+    ),
+  ];
+}
+
+function mcpReply(res, status, body, extra) {
+  if (res.headersSent) return;
+  if (typeof res.setHeader === "function") {
+    res.setHeader("Cache-Control", "no-store");
+    for (const name of Object.keys(MCP_CORS)) res.setHeader(name, MCP_CORS[name]);
+    if (extra) {
+      for (const name of Object.keys(extra)) res.setHeader(name, extra[name]);
+    }
+    if (body !== undefined) res.setHeader("Content-Type", "application/json; charset=utf-8");
+  }
+  res.statusCode = status;
+  if (typeof res.status === "function") res.status(status);
+  if (body === undefined) {
+    if (typeof res.end === "function") res.end();
+    res.headersSent = true;
+    return;
+  }
+  if (typeof res.json === "function") res.json(body);
+  else if (typeof res.end === "function") res.end(JSON.stringify(body));
+}
+
+function rpcError(res, id, code, message, status) {
+  return mcpReply(res, status || 200, { jsonrpc: "2.0", id: id == null ? null : id, error: { code: code, message: message } });
+}
+
+function toolResult(captured) {
+  const body = captured && captured.body !== undefined ? captured.body : { error: "internal" };
+  const failed = !captured || captured.statusCode >= 400 || (body && body.error);
+  return { content: [{ type: "text", text: JSON.stringify(body) }], isError: !!failed };
+}
+
+async function handleMcpMessage(msg, db, nowMs) {
+  const note = !msg || msg.id === undefined || msg.id === null;
+  if (!msg || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
+    return note ? null : { jsonrpc: "2.0", id: msg && msg.id != null ? msg.id : null, error: { code: -32600, message: "Invalid Request" } };
+  }
+  if (note) return null;
+  const ok = (result) => ({ jsonrpc: "2.0", id: msg.id, result: result });
+  if (msg.method === "initialize") {
+    const want = msg.params && typeof msg.params.protocolVersion === "string" ? msg.params.protocolVersion : "";
+    return ok({
+      protocolVersion: MCP_PROTOCOL_VERSIONS.indexOf(want) === -1 ? MCP_PROTOCOL_VERSIONS[0] : want,
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: "ack-trucking-read-mcp", version: "1.0.0" },
+      instructions:
+        "Read-only access to ACK Freight trucking data: trip requests, AWB lines, driver trip logs, drivers, customers, and a summary. Amounts are USD. Sale is quotedAmount, cost is driver pay, and profit is sale minus cost when every assigned line has pay. File links, GPS, tokens, and license numbers are not included.",
+    });
+  }
+  if (msg.method === "ping") return ok({});
+  if (msg.method === "tools/list") {
+    const tools = [];
+    for (const tool of mcpTools(db, nowMs)) {
+      tools.push({
+        name: tool.name,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        annotations: tool.annotations,
+      });
+    }
+    return ok({ tools: tools });
+  }
+  if (msg.method === "tools/call") {
+    const params = msg.params || {};
+    const name = params.name;
+    const tool = mcpTools(db, nowMs).find((item) => item.name === name);
+    if (!tool) return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "Unknown tool: " + String(name) } };
+    const args = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
+    try {
+      const captured = await tool.run(args);
+      return ok(toolResult(captured));
+    } catch (err) {
+      if (err && err.badRequest) {
+        return ok({
+          content: [{ type: "text", text: JSON.stringify({ error: "bad_request", detail: err.message }) }],
+          isError: true,
+        });
+      }
+      console.error("mcp tool failed", name, err && err.message ? err.message : "error");
+      return ok({ content: [{ type: "text", text: JSON.stringify({ error: "internal_error" }) }], isError: true });
+    }
+  }
+  return { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "Method not found: " + msg.method } };
+}
+
+function readMcpBody(req) {
+  let body = req && req.body;
+  if (Buffer.isBuffer(body)) body = body.toString("utf8");
+  if (typeof body === "string") {
+    if (!body.trim()) throw new Error("empty");
+    return JSON.parse(body);
+  }
+  if (body && typeof body === "object") return body;
+  throw new Error("empty");
+}
+
+async function handleMcp(req, res, ctx, method) {
+  if (method === "OPTIONS") return mcpReply(res, 204);
+  if (method !== "POST") {
+    if (mcpKeyRequired() && !keysMatch(bearer(req), apiKeyOf(ctx))) {
+      return mcpReply(res, 401, { error: "unauthorized" }, { "WWW-Authenticate": "Bearer", Allow: "POST, OPTIONS" });
+    }
+    return mcpReply(res, 405, { error: "method_not_allowed", detail: "Stateless MCP server: send JSON-RPC with POST /mcp." }, { Allow: "POST, OPTIONS" });
+  }
+  if (mcpKeyRequired() && !keysMatch(bearer(req), apiKeyOf(ctx))) {
+    return rpcError(res, null, -32001, "Unauthorized", 401);
+  }
+  let body;
+  try {
+    body = readMcpBody(req);
+  } catch (err) {
+    return rpcError(res, null, -32700, "Parse error", 400);
+  }
+  if (Array.isArray(body)) {
+    const replies = [];
+    for (const item of body) {
+      const reply = await handleMcpMessage(item || {}, ctx.db, ctx.nowMs);
+      if (reply) replies.push(reply);
+    }
+    return replies.length ? mcpReply(res, 200, replies) : mcpReply(res, 202);
+  }
+  if (!body || typeof body !== "object") return rpcError(res, null, -32600, "Invalid Request", 400);
+  const reply = await handleMcpMessage(body, ctx.db, ctx.nowMs);
+  return reply ? mcpReply(res, 200, reply) : mcpReply(res, 202);
+}
+
+function apiKeyOf(ctx) {
+  try {
+    return String((ctx.getApiKey && ctx.getApiKey()) || "");
+  } catch (err) {
+    return "";
+  }
+}
+
 async function handle(req, res, ctx) {
   const method = String((req && req.method) || "GET").toUpperCase();
+  if (requestPath(req) === "/mcp") return handleMcp(req, res, ctx, method);
   if (method !== "GET" && method !== "HEAD") {
     return send(res, 405, { error: "method_not_allowed" }, { Allow: "GET" });
   }
