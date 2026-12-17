@@ -66,6 +66,7 @@ const {
 } = require("./uldKeys");
 const { runKopeSync } = require("./kopeSync");
 const { BILLING_CLIENT_NAME, awbsForEndCustomer, SOURCE: KOPE_SOURCE } = require("./kopeFeed");
+const { READ_API_KEY, readApiHandler } = require("./readApi");
 
 admin.initializeApp();
 
@@ -3962,3 +3963,16 @@ exports.getMyAwbTracking = onCall({ invoker: "public", timeoutSeconds: 60 }, asy
   const snap = await db.collection("tripRequests").where("source", "==", KOPE_SOURCE).get();
   return { awbs: awbsForEndCustomer(snap.docs.map((doc) => ({ id: doc.id, ...doc.data() })), name) };
 });
+
+// Read-only report API. New export; existing functions and their secrets are unchanged.
+exports.readApi = onRequest(
+  {
+    secrets: [READ_API_KEY],
+    invoker: "public",
+    cors: false,
+    memory: "512MiB",
+    timeoutSeconds: 60,
+    maxInstances: 3,
+  },
+  readApiHandler
+);
