@@ -215,20 +215,24 @@ export async function missingFromCommissions() {
     take: 200,
     select: { id: true, awb: true, clientLabel: true, createdAt: true, guiaClient: { select: { name: true } } },
   });
-  const noSplit = await prisma.acctShipment.findMany({
-    where: { guiaId: { not: null }, splits: { none: {} } },
+  // A client made automatically has only the house as its split, so its AWBs have nobody to pay: they count as having no split.
+  const houses = (await prisma.acctPerson.findMany({ where: { houseShare: true }, select: { name: true } })).map((person) => person.name);
+  const candidates = await prisma.acctShipment.findMany({
+    where: { guiaId: { not: null }, splits: { every: { payee: { in: houses }, paid: false } } },
     orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-    take: 200,
-    select: { id: true, date: true, awb: true, client: true },
+    take: 600,
+    select: { id: true, date: true, awb: true, client: true, splits: { select: { id: true } } },
   });
   const configured = await prisma.acctClient.findMany({
-    where: { name: { in: [...new Set(noSplit.map((row) => row.client))] }, splits: { some: {} } },
+    where: { name: { in: [...new Set(candidates.map((row) => row.client))] }, splits: { some: { payee: { notIn: houses } } } },
     select: { name: true },
   });
   const ready = new Set(configured.map((client) => client.name));
+  // A row with a split of the house only is listed once its client has people to pay; a row with no split is always listed.
+  const noSplit = candidates.filter((row) => row.splits.length === 0 || ready.has(row.client)).slice(0, 200);
   return {
     noRow: noRow.map((guia) => ({ id: guia.id, awb: guia.awb || "Draft", client: guia.guiaClient?.name || guia.clientLabel || "—", createdAt: guia.createdAt })),
-    noSplit: noSplit.map((row) => ({ ...row, clientReady: ready.has(row.client) })),
+    noSplit: noSplit.map((row) => ({ id: row.id, date: row.date, awb: row.awb, client: row.client, clientReady: ready.has(row.client) })),
   };
 }
 
@@ -236,12 +240,17 @@ export async function missingFromCommissions() {
 export async function applyClientSplits(shipmentId: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const shipment = await prisma.acctShipment.findUnique({ where: { id: shipmentId }, include: { splits: true } });
   if (!shipment?.guiaId) return { ok: false, error: "This shipment did not come from an AWB of the system." };
-  if (shipment.splits.length > 0) return { ok: false, error: "It already has a split." };
+  const houses = (await prisma.acctPerson.findMany({ where: { houseShare: true }, select: { name: true } })).map((person) => person.name);
+  // Only a row with nobody to pay is given the split: the one of the house only, which a new client has, counts as none.
+  if (shipment.splits.some((split) => split.paid || !houses.includes(split.payee))) return { ok: false, error: "It already has a split with people to pay." };
   const guia = await prisma.airWaybillDocument.findUnique({ where: { id: shipment.guiaId }, select: { clientLabel: true, guiaClientId: true, guiaClient: { select: { name: true } } } });
   const label = guia?.guiaClient?.name || guia?.clientLabel || shipment.client;
   const client = await clientFor(label, guia?.guiaClientId ?? null);
-  if (!client || client.splits.length === 0) return { ok: false, error: `${client?.name ?? label} has no split yet: set it in Clients & team.` };
-  await prisma.acctSplit.createMany({ data: client.splits.map((split) => ({ shipmentId, payee: split.payee, pct: split.pct })) });
+  if (!client || !client.splits.some((split) => !houses.includes(split.payee))) return { ok: false, error: `${client?.name ?? label} has no split with people to pay yet: set it in Clients & team.` };
+  await prisma.$transaction([
+    prisma.acctSplit.deleteMany({ where: { shipmentId } }),
+    prisma.acctSplit.createMany({ data: client.splits.map((split) => ({ shipmentId, payee: split.payee, pct: split.pct })) }),
+  ]);
   return { ok: true };
 }
 
