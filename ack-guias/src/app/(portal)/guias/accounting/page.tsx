@@ -10,7 +10,7 @@ import { prisma } from "@/lib/db";
 import { commissionStatus, monthRange, shortDate, usd } from "@/lib/guias/acct-format";
 import { commissionOf } from "@/lib/guias/acct-import";
 import { auditCommissions, findDuplicateShipments, missingFromCommissions } from "@/lib/guias/acct-service";
-import { catchUpCommissions, createPendingInvoices, mergeDuplicates, recalcAllCommissions, importShipments, setClientPaid } from "@/server/acct-actions";
+import { catchUpCommissions, createPendingInvoices, mergeDuplicates, recalcAllCommissions, removeOrphanShipments, importShipments, setClientPaid } from "@/server/acct-actions";
 import type { Prisma } from "@prisma/client";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
@@ -116,9 +116,18 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
             </p>
           ) : null}
           {audit.orphans.length > 0 ? (
-            <p>
-              <span className="font-medium">A row whose AWB is no longer issued ({audit.orphans.length}):</span> {audit.orphans.map((row) => `${row.awb} (${row.client})`).join(", ")}
-            </p>
+            <form action={removeOrphanShipments} className="space-y-2">
+              <p className="font-medium">A row whose AWB is no longer issued ({audit.orphans.length}). Its commission counts, but the AWB is gone:</p>
+              {audit.orphans.map((row) => (
+                <label key={row.id} className="flex items-center gap-2">
+                  <input type="checkbox" name="orphan" value={row.id} />
+                  <span className="font-mono text-xs">{row.awb}</span> {row.client}
+                </label>
+              ))}
+              <Button type="submit" variant="outline">
+                Remove the chosen rows and their draft invoices
+              </Button>
+            </form>
           ) : null}
           {audit.noProfit.length > 0 ? (
             <p>

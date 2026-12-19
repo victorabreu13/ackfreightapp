@@ -6,7 +6,7 @@ import { canViewFinance, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shipmentsFromCsv } from "@/lib/guias/acct-import";
-import { applyClientSplits, createAcctForGuia, mergeDuplicate, missingFromCommissions, recalcShipment } from "@/lib/guias/acct-service";
+import { applyClientSplits, createAcctForGuia, mergeDuplicate, missingFromCommissions, recalcShipment, removeOrphanShipment } from "@/lib/guias/acct-service";
 import { planShipmentEdit, type EditInput } from "@/lib/guias/commission-edit";
 import { planManualCommission, type ManualCommissionInput } from "@/lib/guias/manual-commission";
 import { createInvoiceForGuia } from "@/lib/guias/invoice-service";
@@ -288,6 +288,27 @@ export async function mergeDuplicates(formData: FormData) {
   revalidatePath("/guias/accounting");
   revalidatePath("/guias/commissions");
   back(`${merged} duplicates merged: the row of the Sheet stays and is linked to its AWB.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
+}
+
+/** Removes the accounting rows of AWBs that are no longer issued, with their draft invoices. */
+export async function removeOrphanShipments(formData: FormData) {
+  const user = await requireFinance();
+  if (!isAdmin(user)) redirect("/guias/accounting?error=Only%20an%20admin%20can%20remove%20a%20row");
+  const ids = formData.getAll("orphan").map(String);
+  const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/accounting?${kind}=${encodeURIComponent(message)}`);
+  if (ids.length === 0) back("Choose at least one row.", "error");
+  let removed = 0;
+  const left: string[] = [];
+  for (const id of ids) {
+    const row = await prisma.acctShipment.findUnique({ where: { id }, select: { awb: true } });
+    const result = await removeOrphanShipment(id);
+    if (result.ok) removed += 1;
+    else left.push(`${row?.awb ?? id} (${result.error})`);
+  }
+  revalidatePath("/guias/accounting");
+  revalidatePath("/guias/commissions");
+  revalidatePath("/guias/invoices");
+  back(`${removed} rows removed with their draft invoices.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
 }
 
 /** Marks the chosen commissions as paid to the person, as of today, or back as unpaid. */

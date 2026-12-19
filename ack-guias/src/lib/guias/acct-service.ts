@@ -345,8 +345,29 @@ export async function auditCommissions() {
     if (key.length === 11) groups.set(key, [...(groups.get(key) ?? []), row.awb]);
   }
   const twice = [...groups.values()].filter((list) => list.length > 1).map((list) => ({ awb: list[0], times: list.length }));
-  const orphans = rows.filter((row) => row.guiaId && !issuedIds.has(row.guiaId)).map((row) => ({ awb: row.awb, client: row.client }));
+  const orphans = rows.filter((row) => row.guiaId && !issuedIds.has(row.guiaId)).map((row) => ({ id: row.id, awb: row.awb, client: row.client }));
   return { issued: guias.length, withCommission: guias.length - noRow.length - noPerson.length, noRow, noPerson, noProfit, twice, orphans };
+}
+
+/**
+ * Removes the accounting row of an AWB that is no longer issued (it was deleted or un-issued), with its draft invoice. Refused
+ * when the AWB is issued, a commission was already paid, or the invoice was sent.
+ */
+export async function removeOrphanShipment(shipmentId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const shipment = await prisma.acctShipment.findUnique({ where: { id: shipmentId }, include: { splits: true } });
+  if (!shipment?.guiaId) return { ok: false, error: "This row is not from an AWB of the system." };
+  const issued = await prisma.airWaybillDocument.findFirst({ where: { id: shipment.guiaId, product: "guia", status: "issued" }, select: { id: true } });
+  if (issued) return { ok: false, error: "The AWB is issued, so its row stays." };
+  if (shipment.splits.some((split) => split.paid)) return { ok: false, error: "A commission was already paid on it." };
+  const invoice = await prisma.invoice.findUnique({ where: { shipmentId }, select: { id: true, number: true, status: true, sentAt: true } });
+  if (invoice && (invoice.status !== "draft" || invoice.sentAt)) return { ok: false, error: `Its invoice #${invoice.number} was already sent.` };
+  await prisma.$transaction([
+    ...(invoice ? [prisma.invoice.delete({ where: { id: invoice.id } })] : []),
+    prisma.acctShipment.delete({ where: { id: shipmentId } }),
+  ]);
+  if (shipment.pickupProvider) await settleTrips(shipment.date, shipment.pickupProvider, "pickup");
+  if (shipment.transferProvider) await settleTrips(shipment.date, shipment.transferProvider, "transfer");
+  return { ok: true };
 }
 
 /** Gives a shipment with no split the split its client has now. The amounts are not touched, so an invoiced shipment is fine. */
