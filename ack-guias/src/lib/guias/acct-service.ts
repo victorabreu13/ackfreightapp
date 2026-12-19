@@ -258,29 +258,40 @@ export async function findDuplicateShipments() {
     where: { guiaId: { not: null } },
     select: { id: true, guiaId: true, awb: true, date: true, client: true, profit: true, splits: { select: { paid: true } } },
   });
-  const invoices = await prisma.invoice.findMany({ where: { shipmentId: { in: fresh.map((row) => row.id) } }, select: { shipmentId: true, number: true } });
-  const invoiceOf = new Map(invoices.map((invoice) => [invoice.shipmentId as string, invoice.number]));
-  const old = await prisma.acctShipment.findMany({ where: { guiaId: null }, select: { id: true, awb: true, date: true, client: true, profit: true } });
-  const blocked = (row: (typeof fresh)[number]) =>
-    invoiceOf.has(row.id) ? `It has invoice #${invoiceOf.get(row.id)}.` : row.splits.some((split) => split.paid) ? "A commission was already paid on it." : null;
+  const invoices = await prisma.invoice.findMany({ where: { shipmentId: { in: fresh.map((row) => row.id) } }, select: { shipmentId: true, number: true, status: true, sentAt: true } });
+  const invoiceOf = new Map(invoices.map((invoice) => [invoice.shipmentId as string, invoice]));
+  const old = await prisma.acctShipment.findMany({ where: { guiaId: null }, select: { id: true, awb: true, date: true, client: true, profit: true, invoiceNo: true } });
+  const blocked = (row: (typeof fresh)[number]) => {
+    const invoice = invoiceOf.get(row.id);
+    if (invoice && (invoice.status !== "draft" || invoice.sentAt)) return `Its invoice #${invoice.number} was already sent.`;
+    return row.splits.some((split) => split.paid) ? "A commission was already paid on it." : null;
+  };
   const pairs = pairDuplicates(fresh.map((row) => ({ id: row.id, awb: row.awb, blocked: blocked(row) })), old);
   const freshById = new Map(fresh.map((row) => [row.id, row]));
   const oldById = new Map(old.map((row) => [row.id, row]));
   return pairs
-    .map((pair) => ({
-      freshId: pair.freshId,
-      oldId: pair.oldId,
-      awb: pair.awb,
-      blocked: pair.blocked,
-      fresh: freshById.get(pair.freshId)!,
-      old: pair.oldId ? (oldById.get(pair.oldId) ?? null) : null,
-    }))
+    .map((pair) => {
+      const oldRow = pair.oldId ? (oldById.get(pair.oldId) ?? null) : null;
+      const draft = invoiceOf.get(pair.freshId);
+      // A draft is removed with its row only when the row of the Sheet was already invoiced. If it was not, the draft may be the real invoice.
+      const unsafeDraft = draft && !pair.blocked && oldRow && !oldRow.invoiceNo ? `The draft invoice #${draft.number} may be the real one: the row of the Sheet has no invoice number.` : null;
+      return {
+        freshId: pair.freshId,
+        oldId: pair.oldId,
+        awb: pair.awb,
+        blocked: pair.blocked ?? unsafeDraft,
+        draftInvoice: draft && !pair.blocked && !unsafeDraft ? draft.number : null,
+        fresh: freshById.get(pair.freshId)!,
+        old: oldRow,
+      };
+    })
     .sort((a, b) => b.fresh.date.getTime() - a.fresh.date.getTime());
 }
 
 /**
- * Keeps the row of the Sheet, links it to the AWB, and removes the row made from the AWB. Refused when the new row has an
- * invoice or a commission already paid, since that is not a copy any more.
+ * Keeps the row of the Sheet, links it to the AWB, and removes the row made from the AWB with its draft invoice. Refused when
+ * the invoice was sent or a commission was already paid, since that is not a copy any more, and when the row of the Sheet was
+ * never invoiced, since the draft may then be the real invoice.
  */
 export async function mergeDuplicate(freshId: string, oldId: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const fresh = await prisma.acctShipment.findUnique({ where: { id: freshId }, include: { splits: true } });
@@ -289,9 +300,11 @@ export async function mergeDuplicate(freshId: string, oldId: string): Promise<{ 
   if (!old || old.guiaId) return { ok: false, error: "The row of the Sheet was not found, or it is already linked." };
   if (awbDigits(fresh.awb) !== awbDigits(old.awb)) return { ok: false, error: "The two rows are not the same AWB." };
   if (fresh.splits.some((split) => split.paid)) return { ok: false, error: "A commission was already paid on the new row." };
-  const invoice = await prisma.invoice.findUnique({ where: { shipmentId: freshId }, select: { number: true } });
-  if (invoice) return { ok: false, error: `The new row has invoice #${invoice.number}.` };
+  const invoice = await prisma.invoice.findUnique({ where: { shipmentId: freshId }, select: { id: true, number: true, status: true, sentAt: true } });
+  if (invoice && (invoice.status !== "draft" || invoice.sentAt)) return { ok: false, error: `Its invoice #${invoice.number} was already sent.` };
+  if (invoice && !old.invoiceNo) return { ok: false, error: `The draft invoice #${invoice.number} may be the real one: the row of the Sheet has no invoice number.` };
   await prisma.$transaction([
+    ...(invoice ? [prisma.invoice.delete({ where: { id: invoice.id } })] : []),
     prisma.acctShipment.delete({ where: { id: freshId } }),
     prisma.acctShipment.update({ where: { id: oldId }, data: { guiaId: fresh.guiaId } }),
   ]);

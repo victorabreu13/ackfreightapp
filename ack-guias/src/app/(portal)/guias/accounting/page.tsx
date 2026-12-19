@@ -94,7 +94,7 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
           </summary>
           <form id="duplicates-form" action={mergeDuplicates} className="mt-4 space-y-3">
             <p className="text-sm text-muted-foreground">
-              The row of the Sheet (the old one) stays, with its payments, and is linked to the AWB. The row made from the AWB is removed. A new row with an invoice or a paid commission is never removed.
+              The row of the Sheet (the old one) stays, with its payments, and is linked to the AWB. The row made from the AWB is removed. Its draft invoice, which was never sent, is removed with it. A new row with a sent invoice or a paid commission is never removed.
             </p>
             <div className="overflow-x-auto rounded-md border border-border bg-card">
               <table className="w-full min-w-[640px] text-left text-sm">
@@ -119,7 +119,8 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
                         {shortDate(row.fresh.date)} · {row.fresh.client} · {usd(row.fresh.profit)}
                       </td>
                       <td className="px-3 py-2">
-                        {row.old ? `${shortDate(row.old.date)} · ${row.old.client} · ${usd(row.old.profit)}` : "—"}
+                        {row.old ? `${shortDate(row.old.date)} · ${row.old.client} · ${usd(row.old.profit)}${row.old.invoiceNo ? ` · inv. ${row.old.invoiceNo}` : ""}` : "—"}
+                        {row.draftInvoice ? <span className="ml-2 text-xs text-muted-foreground">Removes the draft invoice #{row.draftInvoice}</span> : null}
                         {row.blocked ? <span className="ml-2 text-xs text-stuck">Not merged: {row.blocked}</span> : null}
                       </td>
                     </tr>
