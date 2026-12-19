@@ -9,7 +9,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { commissionStatus, monthRange, shortDate, usd } from "@/lib/guias/acct-format";
 import { commissionOf } from "@/lib/guias/acct-import";
-import { findDuplicateShipments, missingFromCommissions } from "@/lib/guias/acct-service";
+import { auditCommissions, findDuplicateShipments, missingFromCommissions } from "@/lib/guias/acct-service";
 import { catchUpCommissions, createPendingInvoices, mergeDuplicates, recalcAllCommissions, importShipments, setClientPaid } from "@/server/acct-actions";
 import type { Prisma } from "@prisma/client";
 
@@ -62,6 +62,8 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
   const missing = await missingFromCommissions();
   const missingCount = missing.noRow.length + missing.noSplit.length;
   const duplicates = await findDuplicateShipments();
+  const audit = await auditCommissions();
+  const auditProblems = audit.noRow.length + audit.noPerson.length + audit.twice.length + audit.orphans.length;
   const houses = new Set(persons.filter((person) => person.houseShare).map((person) => person.name));
   const monthOptions = [...new Set(months.map((row) => row.date.toISOString().slice(0, 7)))];
   const owed = shipments.reduce((sum, shipment) => sum + shipment.splits.filter((split) => !houses.has(split.payee) && !split.paid).reduce((inner, split) => inner + commissionOf(shipment.profit, split.pct), 0), 0);
@@ -87,6 +89,45 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
       </div>
       {notice ? <p className="rounded-md bg-secondary px-3 py-2 text-sm">{notice}</p> : null}
       {error ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">{error}</p> : null}
+
+      <details className={`rounded-lg border p-4 ${auditProblems === 0 ? "border-[#b9d9b9] bg-[#f3fbf3]" : "border-[#e0a0a0] bg-[#fff3f3]"}`}>
+        <summary className="cursor-pointer text-sm font-medium">
+          {auditProblems === 0
+            ? `All good: ${audit.issued} issued AWBs, ${audit.withCommission} with their accounting row and a person to pay, none twice.`
+            : `${audit.issued} issued AWBs, ${audit.withCommission} with a commission. ${auditProblems} things to look at.`}
+        </summary>
+        <div className="mt-3 space-y-3 text-sm">
+          <p className="text-muted-foreground">Check of the issued AWBs of ACK against the commissions. It is worked out each time this page opens.</p>
+          {audit.noRow.length > 0 ? (
+            <p>
+              <span className="font-medium">No accounting row ({audit.noRow.length}):</span>{" "}
+              {audit.noRow.map((row) => `${row.awb} (${row.client})`).join(", ")}
+            </p>
+          ) : null}
+          {audit.noPerson.length > 0 ? (
+            <p>
+              <span className="font-medium">A row, but nobody to pay ({audit.noPerson.length}):</span>{" "}
+              {audit.noPerson.map((row) => `${row.awb} (${row.client}, split: ${row.split})`).join(", ")}
+            </p>
+          ) : null}
+          {audit.twice.length > 0 ? (
+            <p>
+              <span className="font-medium">In the accounting more than once ({audit.twice.length}):</span> {audit.twice.map((row) => `${row.awb} ×${row.times}`).join(", ")}
+            </p>
+          ) : null}
+          {audit.orphans.length > 0 ? (
+            <p>
+              <span className="font-medium">A row whose AWB is no longer issued ({audit.orphans.length}):</span> {audit.orphans.map((row) => `${row.awb} (${row.client})`).join(", ")}
+            </p>
+          ) : null}
+          {audit.noProfit.length > 0 ? (
+            <p>
+              <span className="font-medium">Profit of zero or less ({audit.noProfit.length}), so no commission to speak of:</span>{" "}
+              {audit.noProfit.map((row) => `${row.awb} (${usd(row.profit)})`).join(", ")}
+            </p>
+          ) : null}
+        </div>
+      </details>
 
       {duplicates.length > 0 ? (
         <details open className="rounded-lg border border-[#e0a0a0] bg-[#fff3f3] p-4">

@@ -316,6 +316,39 @@ export async function mergeDuplicate(freshId: string, oldId: string, confirmedIn
   return { ok: true };
 }
 
+/**
+ * The check of the issued AWBs against the commissions: each issued AWB of ACK must have its accounting row, and its row a split
+ * with somebody to pay. What is not so is listed. AWBs twice in the accounting are listed too.
+ */
+export async function auditCommissions() {
+  const houses = (await prisma.acctPerson.findMany({ where: { houseShare: true }, select: { name: true } })).map((person) => person.name);
+  const guias = await prisma.airWaybillDocument.findMany({
+    where: { product: "guia", agentKey: "ack", status: "issued" },
+    select: { id: true, awb: true, clientLabel: true, guiaClient: { select: { name: true } } },
+  });
+  const rows = await prisma.acctShipment.findMany({ select: { id: true, guiaId: true, awb: true, client: true, profit: true, splits: { select: { payee: true } } } });
+  const byGuia = new Map(rows.filter((row) => row.guiaId).map((row) => [row.guiaId as string, row]));
+  const issuedIds = new Set(guias.map((guia) => guia.id));
+  const item = (guia: (typeof guias)[number]) => ({ id: guia.id, awb: guia.awb || "Draft", client: guia.guiaClient?.name || guia.clientLabel || "—" });
+  const noRow: ReturnType<typeof item>[] = [];
+  const noPerson: Array<ReturnType<typeof item> & { split: string }> = [];
+  const noProfit: Array<ReturnType<typeof item> & { profit: number }> = [];
+  for (const guia of guias) {
+    const row = byGuia.get(guia.id);
+    if (!row) noRow.push(item(guia));
+    else if (!row.splits.some((split) => !houses.includes(split.payee))) noPerson.push({ ...item(guia), split: row.splits.map((split) => split.payee).join(", ") || "none" });
+    else if (row.profit <= 0) noProfit.push({ ...item(guia), profit: row.profit });
+  }
+  const groups = new Map<string, string[]>();
+  for (const row of rows) {
+    const key = awbDigits(row.awb);
+    if (key.length === 11) groups.set(key, [...(groups.get(key) ?? []), row.awb]);
+  }
+  const twice = [...groups.values()].filter((list) => list.length > 1).map((list) => ({ awb: list[0], times: list.length }));
+  const orphans = rows.filter((row) => row.guiaId && !issuedIds.has(row.guiaId)).map((row) => ({ awb: row.awb, client: row.client }));
+  return { issued: guias.length, withCommission: guias.length - noRow.length - noPerson.length, noRow, noPerson, noProfit, twice, orphans };
+}
+
 /** Gives a shipment with no split the split its client has now. The amounts are not touched, so an invoiced shipment is fine. */
 export async function applyClientSplits(shipmentId: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const shipment = await prisma.acctShipment.findUnique({ where: { id: shipmentId }, include: { splits: true } });
