@@ -10,7 +10,7 @@ import { prisma } from "@/lib/db";
 import { commissionStatus, monthRange, shortDate, usd } from "@/lib/guias/acct-format";
 import { commissionOf } from "@/lib/guias/acct-import";
 import { missingFromCommissions } from "@/lib/guias/acct-service";
-import { catchUpCommissions, createPendingInvoices, importShipments, setClientPaid } from "@/server/acct-actions";
+import { catchUpCommissions, createPendingInvoices, recalcAllCommissions, importShipments, setClientPaid } from "@/server/acct-actions";
 import type { Prisma } from "@prisma/client";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
@@ -137,7 +137,14 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
                 </tbody>
               </table>
             </div>
-            <Button type="submit">Bring the chosen AWBs to the commissions</Button>
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit">Bring the chosen AWBs to the commissions</Button>
+              {missing.noSplit.some((row) => row.clientReady) ? (
+                <Button type="submit" variant="outline" formAction={recalcAllCommissions}>
+                  Recalculate all commissions ({missing.noSplit.filter((row) => row.clientReady).length})
+                </Button>
+              ) : null}
+            </div>
           </form>
         </details>
       ) : null}

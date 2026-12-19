@@ -6,7 +6,7 @@ import { canViewFinance, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shipmentsFromCsv } from "@/lib/guias/acct-import";
-import { applyClientSplits, createAcctForGuia, recalcShipment } from "@/lib/guias/acct-service";
+import { applyClientSplits, createAcctForGuia, missingFromCommissions, recalcShipment } from "@/lib/guias/acct-service";
 import { planShipmentEdit, type EditInput } from "@/lib/guias/commission-edit";
 import { planManualCommission, type ManualCommissionInput } from "@/lib/guias/manual-commission";
 import { createInvoiceForGuia } from "@/lib/guias/invoice-service";
@@ -239,6 +239,30 @@ export async function catchUpCommissions(formData: FormData) {
   revalidatePath("/guias/accounting");
   revalidatePath("/guias/commissions");
   back(`${rows} rows made and ${splits} splits applied.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
+}
+
+/**
+ * One click: gives every shipment with nobody to pay the split its client has now. Rows whose client still has only the house
+ * are left alone, and so are the paid ones. The amounts are not touched.
+ */
+export async function recalcAllCommissions() {
+  await requireFinance();
+  const { noSplit } = await missingFromCommissions();
+  let done = 0;
+  const reasons = new Map<string, number>();
+  for (const row of noSplit) {
+    if (!row.clientReady) {
+      reasons.set(`${row.client} has no split with people to pay yet (set it in Clients & team)`, (reasons.get(`${row.client} has no split with people to pay yet (set it in Clients & team)`) ?? 0) + 1);
+      continue;
+    }
+    const result = await applyClientSplits(row.id);
+    if (result.ok) done += 1;
+    else reasons.set(result.error, (reasons.get(result.error) ?? 0) + 1);
+  }
+  revalidatePath("/guias/accounting");
+  revalidatePath("/guias/commissions");
+  const left = [...reasons].map(([reason, count]) => `${count} × ${reason}`);
+  redirect(`/guias/accounting?notice=${encodeURIComponent(`Commissions recalculated for ${done} shipments.${left.length ? ` Left out: ${left.join("; ")}.` : ""}${noSplit.length >= 200 ? " There may be more: press it again." : ""}`)}`);
 }
 
 /** Marks the chosen commissions as paid to the person, as of today, or back as unpaid. */
