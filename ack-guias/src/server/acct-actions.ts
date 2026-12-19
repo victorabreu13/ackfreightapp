@@ -210,8 +210,9 @@ export async function createPendingInvoices(formData: FormData) {
  */
 export async function catchUpCommissions(formData: FormData) {
   await requireFinance();
-  const guiaIds = formData.getAll("guiaId").map(String);
-  const shipmentIds = formData.getAll("splitShipmentId").map(String);
+  const items = formData.getAll("item").map(String);
+  const guiaIds = items.filter((item) => item.startsWith("guia:")).map((item) => item.slice(5));
+  const shipmentIds = items.filter((item) => item.startsWith("split:")).map((item) => item.slice(6));
   const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/accounting?${kind}=${encodeURIComponent(message)}`);
   if (guiaIds.length + shipmentIds.length === 0) back("Choose at least one AWB.", "error");
   let rows = 0;

@@ -99,7 +99,9 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
               <table className="w-full min-w-[560px] text-left text-sm">
                 <thead className="border-b border-border text-xs uppercase tracking-[0.12em] text-muted-foreground">
                   <tr>
-                    <th className="px-3 py-2" />
+                    <th className="px-3 py-2">
+                      <SelectAll formId="missing-form" name="item" />
+                    </th>
                     <th className="px-3 py-2">AWB</th>
                     <th className="px-3 py-2">Client</th>
                     <th className="px-3 py-2">Why</th>
@@ -109,7 +111,7 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
                   {missing.noRow.map((row) => (
                     <tr key={row.id} className="border-b border-border last:border-0">
                       <td className="px-3 py-2">
-                        <input type="checkbox" name="guiaId" value={row.id} aria-label={`Select ${row.awb}`} />
+                        <input type="checkbox" name="item" value={`guia:${row.id}`} aria-label={`Select ${row.awb}`} />
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
                         <Link href={`/guias/${row.id}`} className="underline-offset-2 hover:underline">
@@ -123,7 +125,7 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
                   {missing.noSplit.map((row) => (
                     <tr key={row.id} className="border-b border-border last:border-0">
                       <td className="px-3 py-2">
-                        <input type="checkbox" name="splitShipmentId" value={row.id} aria-label={`Select ${row.awb}`} />
+                        <input type="checkbox" name="item" value={`split:${row.id}`} aria-label={`Select ${row.awb}`} />
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{row.awb}</td>
                       <td className="px-3 py-2">{row.client}</td>
