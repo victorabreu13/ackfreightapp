@@ -172,7 +172,7 @@ export async function createPendingInvoices(formData: FormData) {
   const recalc = text(formData.get("recalc")) === "1";
   const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/accounting?${kind}=${encodeURIComponent(message)}`);
   if (ids.length === 0) back("Choose at least one shipment.", "error");
-  const shipments = await prisma.acctShipment.findMany({ where: { id: { in: ids }, guiaId: { not: null } }, orderBy: { date: "asc" } });
+  const shipments = await prisma.acctShipment.findMany({ where: { id: { in: ids }, guiaId: { not: null }, OR: [{ invoiceNo: null }, { invoiceNo: "" }] }, orderBy: { date: "asc" } });
   const pending = await prisma.acctClient.findMany({ where: { needsSetup: true }, select: { name: true } });
   const toConfigure = new Set(pending.map((client) => client.name));
   let made = 0;

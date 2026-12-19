@@ -51,7 +51,8 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
   // The shipments of AWBs of the system that have no invoice yet, to catch them up in one go.
   const invoiced = await prisma.invoice.findMany({ where: { shipmentId: { not: null } }, select: { shipmentId: true } });
   const invoicedIds = invoiced.map((invoice) => invoice.shipmentId as string);
-  const pendingWhere: Prisma.AcctShipmentWhereInput = { guiaId: { not: null }, id: { notIn: invoicedIds } };
+  // A row with an invoice number was already invoiced (in the Sheet): it needs no draft invoice.
+  const pendingWhere: Prisma.AcctShipmentWhereInput = { guiaId: { not: null }, id: { notIn: invoicedIds }, OR: [{ invoiceNo: null }, { invoiceNo: "" }] };
   const [pendingCount, pendingRows, toConfigure] = await Promise.all([
     prisma.acctShipment.count({ where: pendingWhere }),
     prisma.acctShipment.findMany({ where: pendingWhere, orderBy: [{ date: "desc" }, { createdAt: "desc" }], take: 100, select: { id: true, date: true, awb: true, client: true, invoiced: true } }),
