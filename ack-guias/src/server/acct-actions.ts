@@ -6,7 +6,7 @@ import { canViewFinance, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shipmentsFromCsv } from "@/lib/guias/acct-import";
-import { recalcShipment } from "@/lib/guias/acct-service";
+import { applyClientSplits, createAcctForGuia, recalcShipment } from "@/lib/guias/acct-service";
 import { planShipmentEdit, type EditInput } from "@/lib/guias/commission-edit";
 import { planManualCommission, type ManualCommissionInput } from "@/lib/guias/manual-commission";
 import { createInvoiceForGuia } from "@/lib/guias/invoice-service";
@@ -202,6 +202,42 @@ export async function createPendingInvoices(formData: FormData) {
   revalidatePath("/guias/commissions");
   revalidatePath("/guias/accounting");
   back(`${made} draft invoices made.${skipped.length ? ` Left out: ${skipped.join("; ")}.` : ""} Review them in Invoices before sending.`);
+}
+
+/**
+ * Brings to the commissions what did not reach them: the issued AWBs with no accounting row get their row, and the rows
+ * with no split get the split their client has now. Each failure is said with its reason.
+ */
+export async function catchUpCommissions(formData: FormData) {
+  await requireFinance();
+  const guiaIds = formData.getAll("guiaId").map(String);
+  const shipmentIds = formData.getAll("splitShipmentId").map(String);
+  const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/accounting?${kind}=${encodeURIComponent(message)}`);
+  if (guiaIds.length + shipmentIds.length === 0) back("Choose at least one AWB.", "error");
+  let rows = 0;
+  let splits = 0;
+  const left: string[] = [];
+  for (const id of guiaIds) {
+    const guia = await prisma.airWaybillDocument.findUnique({ where: { id }, select: { awb: true } });
+    const name = guia?.awb || id;
+    try {
+      const result = await createAcctForGuia(id);
+      if (result.created) rows += 1;
+      else left.push(`${name} (it already has its row, or it is not issued)`);
+    } catch (error) {
+      console.error("catch up accounting row", name, error);
+      left.push(`${name} (${error instanceof Error ? error.message.split("\n").pop() : "error"})`);
+    }
+  }
+  for (const id of shipmentIds) {
+    const shipment = await prisma.acctShipment.findUnique({ where: { id }, select: { awb: true } });
+    const result = await applyClientSplits(id);
+    if (result.ok) splits += 1;
+    else left.push(`${shipment?.awb ?? id} (${result.error})`);
+  }
+  revalidatePath("/guias/accounting");
+  revalidatePath("/guias/commissions");
+  back(`${rows} rows made and ${splits} splits applied.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
 }
 
 /** Marks the chosen commissions as paid to the person, as of today, or back as unpaid. */

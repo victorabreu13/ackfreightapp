@@ -9,7 +9,8 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { commissionStatus, monthRange, shortDate, usd } from "@/lib/guias/acct-format";
 import { commissionOf } from "@/lib/guias/acct-import";
-import { createPendingInvoices, importShipments, setClientPaid } from "@/server/acct-actions";
+import { missingFromCommissions } from "@/lib/guias/acct-service";
+import { catchUpCommissions, createPendingInvoices, importShipments, setClientPaid } from "@/server/acct-actions";
 import type { Prisma } from "@prisma/client";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
@@ -57,6 +58,8 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
     prisma.acctClient.findMany({ where: { needsSetup: true }, select: { name: true } }),
   ]);
   const unconfigured = new Set(toConfigure.map((row) => row.name));
+  const missing = await missingFromCommissions();
+  const missingCount = missing.noRow.length + missing.noSplit.length;
   const houses = new Set(persons.filter((person) => person.houseShare).map((person) => person.name));
   const monthOptions = [...new Set(months.map((row) => row.date.toISOString().slice(0, 7)))];
   const owed = shipments.reduce((sum, shipment) => sum + shipment.splits.filter((split) => !houses.has(split.payee) && !split.paid).reduce((inner, split) => inner + commissionOf(shipment.profit, split.pct), 0), 0);
@@ -82,6 +85,60 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
       </div>
       {notice ? <p className="rounded-md bg-secondary px-3 py-2 text-sm">{notice}</p> : null}
       {error ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">{error}</p> : null}
+
+      {missingCount > 0 ? (
+        <details open className="rounded-lg border border-[#e8b98a] bg-[#fff8ef] p-4">
+          <summary className="cursor-pointer text-sm font-medium">
+            {missingCount} issued AWBs are not reaching the commissions. Choose which to bring in.
+          </summary>
+          <form id="missing-form" action={catchUpCommissions} className="mt-4 space-y-3">
+            <p className="text-sm text-muted-foreground">
+              An AWB with no row here has no commission at all. A row with no split has nobody to pay: it gets the split its client has now, and its amounts are not touched. A client with no split yet must be configured in Clients &amp; team first.
+            </p>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <table className="w-full min-w-[560px] text-left text-sm">
+                <thead className="border-b border-border text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2" />
+                    <th className="px-3 py-2">AWB</th>
+                    <th className="px-3 py-2">Client</th>
+                    <th className="px-3 py-2">Why</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {missing.noRow.map((row) => (
+                    <tr key={row.id} className="border-b border-border last:border-0">
+                      <td className="px-3 py-2">
+                        <input type="checkbox" name="guiaId" value={row.id} aria-label={`Select ${row.awb}`} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
+                        <Link href={`/guias/${row.id}`} className="underline-offset-2 hover:underline">
+                          {row.awb}
+                        </Link>
+                      </td>
+                      <td className="px-3 py-2">{row.client}</td>
+                      <td className="px-3 py-2 text-muted-foreground">No accounting row</td>
+                    </tr>
+                  ))}
+                  {missing.noSplit.map((row) => (
+                    <tr key={row.id} className="border-b border-border last:border-0">
+                      <td className="px-3 py-2">
+                        <input type="checkbox" name="splitShipmentId" value={row.id} aria-label={`Select ${row.awb}`} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{row.awb}</td>
+                      <td className="px-3 py-2">{row.client}</td>
+                      <td className="px-3 py-2 text-muted-foreground">
+                        {row.clientReady ? "No split on the row. Its client has one now." : "No split. Its client has none: set it in Clients & team."}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Button type="submit">Bring the chosen AWBs to the commissions</Button>
+          </form>
+        </details>
+      ) : null}
 
       {pendingCount > 0 ? (
         <details className="rounded-lg border border-border bg-card p-4">

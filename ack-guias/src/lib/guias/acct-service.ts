@@ -203,6 +203,49 @@ export async function createAcctForGuia(guiaId: string): Promise<{ created: bool
 }
 
 /**
+ * What is not reaching the commissions: issued AWBs of ACK with no accounting row (the row failed to be made, or the AWB was
+ * issued before the accounting existed), and accounting rows of an AWB with no split, which have no commission to pay.
+ */
+export async function missingFromCommissions() {
+  const rows = await prisma.acctShipment.findMany({ where: { guiaId: { not: null } }, select: { guiaId: true } });
+  const have = rows.map((row) => row.guiaId as string);
+  const noRow = await prisma.airWaybillDocument.findMany({
+    where: { product: "guia", agentKey: "ack", status: "issued", id: { notIn: have } },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    select: { id: true, awb: true, clientLabel: true, createdAt: true, guiaClient: { select: { name: true } } },
+  });
+  const noSplit = await prisma.acctShipment.findMany({
+    where: { guiaId: { not: null }, splits: { none: {} } },
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+    take: 200,
+    select: { id: true, date: true, awb: true, client: true },
+  });
+  const configured = await prisma.acctClient.findMany({
+    where: { name: { in: [...new Set(noSplit.map((row) => row.client))] }, splits: { some: {} } },
+    select: { name: true },
+  });
+  const ready = new Set(configured.map((client) => client.name));
+  return {
+    noRow: noRow.map((guia) => ({ id: guia.id, awb: guia.awb || "Draft", client: guia.guiaClient?.name || guia.clientLabel || "—", createdAt: guia.createdAt })),
+    noSplit: noSplit.map((row) => ({ ...row, clientReady: ready.has(row.client) })),
+  };
+}
+
+/** Gives a shipment with no split the split its client has now. The amounts are not touched, so an invoiced shipment is fine. */
+export async function applyClientSplits(shipmentId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const shipment = await prisma.acctShipment.findUnique({ where: { id: shipmentId }, include: { splits: true } });
+  if (!shipment?.guiaId) return { ok: false, error: "This shipment did not come from an AWB of the system." };
+  if (shipment.splits.length > 0) return { ok: false, error: "It already has a split." };
+  const guia = await prisma.airWaybillDocument.findUnique({ where: { id: shipment.guiaId }, select: { clientLabel: true, guiaClientId: true, guiaClient: { select: { name: true } } } });
+  const label = guia?.guiaClient?.name || guia?.clientLabel || shipment.client;
+  const client = await clientFor(label, guia?.guiaClientId ?? null);
+  if (!client || client.splits.length === 0) return { ok: false, error: `${client?.name ?? label} has no split yet: set it in Clients & team.` };
+  await prisma.acctSplit.createMany({ data: client.splits.map((split) => ({ shipmentId, payee: split.payee, pct: split.pct })) });
+  return { ok: true };
+}
+
+/**
  * Works a shipment out again with the rules the client has now: for an AWB that was issued before its client was
  * configured. The amounts typed by hand are kept, and so are the splits once somebody was paid. A shipment that already has
  * an invoice is left alone, because the invoice was made from its numbers.
