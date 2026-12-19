@@ -274,13 +274,15 @@ export async function findDuplicateShipments() {
       const oldRow = pair.oldId ? (oldById.get(pair.oldId) ?? null) : null;
       const draft = invoiceOf.get(pair.freshId);
       // A draft is removed with its row only when the row of the Sheet was already invoiced. If it was not, the draft may be the real invoice.
-      const unsafeDraft = draft && !pair.blocked && oldRow && !oldRow.invoiceNo ? `The draft invoice #${draft.number} may be the real one: the row of the Sheet has no invoice number.` : null;
+      const unsure = Boolean(draft && !pair.blocked && oldRow && !oldRow.invoiceNo);
       return {
         freshId: pair.freshId,
         oldId: pair.oldId,
         awb: pair.awb,
-        blocked: pair.blocked ?? unsafeDraft,
-        draftInvoice: draft && !pair.blocked && !unsafeDraft ? draft.number : null,
+        blocked: pair.blocked,
+        draftInvoice: draft && !pair.blocked ? draft.number : null,
+        /** The row of the Sheet has no invoice number: it is merged only when somebody says it was already invoiced. */
+        needsConfirm: unsure,
         fresh: freshById.get(pair.freshId)!,
         old: oldRow,
       };
@@ -293,7 +295,7 @@ export async function findDuplicateShipments() {
  * the invoice was sent or a commission was already paid, since that is not a copy any more, and when the row of the Sheet was
  * never invoiced, since the draft may then be the real invoice.
  */
-export async function mergeDuplicate(freshId: string, oldId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function mergeDuplicate(freshId: string, oldId: string, confirmedInvoiced = false): Promise<{ ok: true } | { ok: false; error: string }> {
   const fresh = await prisma.acctShipment.findUnique({ where: { id: freshId }, include: { splits: true } });
   const old = await prisma.acctShipment.findUnique({ where: { id: oldId } });
   if (!fresh?.guiaId) return { ok: false, error: "The new row was not found." };
@@ -302,7 +304,7 @@ export async function mergeDuplicate(freshId: string, oldId: string): Promise<{ 
   if (fresh.splits.some((split) => split.paid)) return { ok: false, error: "A commission was already paid on the new row." };
   const invoice = await prisma.invoice.findUnique({ where: { shipmentId: freshId }, select: { id: true, number: true, status: true, sentAt: true } });
   if (invoice && (invoice.status !== "draft" || invoice.sentAt)) return { ok: false, error: `Its invoice #${invoice.number} was already sent.` };
-  if (invoice && !old.invoiceNo) return { ok: false, error: `The draft invoice #${invoice.number} may be the real one: the row of the Sheet has no invoice number.` };
+  if (invoice && !old.invoiceNo && !confirmedInvoiced) return { ok: false, error: `The draft invoice #${invoice.number} may be the real one: the row of the Sheet has no invoice number.` };
   await prisma.$transaction([
     ...(invoice ? [prisma.invoice.delete({ where: { id: invoice.id } })] : []),
     prisma.acctShipment.delete({ where: { id: freshId } }),

@@ -279,9 +279,9 @@ export async function mergeDuplicates(formData: FormData) {
   let merged = 0;
   const left: string[] = [];
   for (const item of items) {
-    const [freshId, oldId] = item.split(":");
+    const [freshId, oldId, flag] = item.split(":");
     const row = await prisma.acctShipment.findUnique({ where: { id: freshId ?? "" }, select: { awb: true } });
-    const result = freshId && oldId ? await mergeDuplicate(freshId, oldId) : ({ ok: false, error: "Bad choice." } as const);
+    const result = freshId && oldId ? await mergeDuplicate(freshId, oldId, flag === "invoiced") : ({ ok: false, error: "Bad choice." } as const);
     if (result.ok) merged += 1;
     else left.push(`${row?.awb ?? item} (${result.error})`);
   }

@@ -113,7 +113,7 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
                   {duplicates.map((row) => (
                     <tr key={row.freshId} className="border-b border-border last:border-0">
                       <td className="px-3 py-2">
-                        {row.blocked || !row.oldId ? null : <input type="checkbox" name="pair" value={`${row.freshId}:${row.oldId}`} defaultChecked aria-label={`Select ${row.awb}`} />}
+                        {row.blocked || !row.oldId ? null : <input type="checkbox" name="pair" value={`${row.freshId}:${row.oldId}${row.needsConfirm ? ":invoiced" : ""}`} defaultChecked={!row.needsConfirm} aria-label={`Select ${row.awb}`} />}
                       </td>
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{row.awb}</td>
                       <td className="px-3 py-2">
@@ -122,6 +122,7 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
                       <td className="px-3 py-2">
                         {row.old ? `${shortDate(row.old.date)} · ${row.old.client} · ${usd(row.old.profit)}${row.old.invoiceNo ? ` · inv. ${row.old.invoiceNo}` : ""}` : "—"}
                         {row.draftInvoice ? <span className="ml-2 text-xs text-muted-foreground">Removes the draft invoice #{row.draftInvoice}</span> : null}
+                        {row.needsConfirm ? <span className="ml-2 text-xs text-stuck">The row of the Sheet has no invoice number: tick it only if this AWB was already invoiced.</span> : null}
                         {row.blocked ? <span className="ml-2 text-xs text-stuck">Not merged: {row.blocked}</span> : null}
                       </td>
                     </tr>
