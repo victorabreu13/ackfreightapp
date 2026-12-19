@@ -143,3 +143,16 @@ test("what could not be worked out is written in the note of the row", async () 
   assert.match(note, /"KAY AIR DELIVERY" is not a provider/);
   assert.equal(state.splits.length, 0);
 });
+
+test("an AWB that was loaded from the Sheet is linked to its row, not made again", async () => {
+  state.guias = [guia({ id: "g9", awb: "045-56631875" })];
+  state.splits = [];
+  state.shipments = [{ id: "sheet1", guiaId: null, awb: "045-56631875", client: "PACIFIKO" }];
+  const { createAcctForGuia } = await import("@/lib/guias/acct-service");
+  const result = await createAcctForGuia("g9");
+  assert.equal(result.created, false);
+  assert.equal(result.linked, true);
+  assert.equal(state.shipments.length, 1);
+  assert.equal(state.shipments[0].guiaId, "g9");
+  assert.equal(state.splits.length, 0);
+});

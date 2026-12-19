@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { ruleCost, ruleOf, tableFor, type CostRule } from "@/lib/guias/acct-costs";
 import { airlineOfAwb, linesFor, matchProvider, NO_RULES, totalsOf, tripShares, uldsFromBup, uldText, type ClientRules, type Lines } from "@/lib/guias/acct-engine";
 import { AMOUNT_KEYS, isManual, soldFromInvoiceLines } from "@/lib/guias/commission-edit";
+import { awbDigits, pairDuplicates } from "@/lib/guias/acct-duplicates";
 import { pickupTruckerOf } from "@/lib/guias/files";
 import { ensureAcctClientByName, ensureAcctClientFor } from "@/lib/guias/acct-link";
 import { normalizeBillToName } from "@/lib/guias/bill-to-name";
@@ -179,12 +180,23 @@ async function buildAcct(guiaId: string, date: Date) {
 }
 
 /** Makes the accounting row of an issued AWB, once. */
-export async function createAcctForGuia(guiaId: string): Promise<{ created: boolean; notes: string[] }> {
+export async function createAcctForGuia(guiaId: string): Promise<{ created: boolean; linked?: boolean; notes: string[] }> {
   const existing = await prisma.acctShipment.findUnique({ where: { guiaId }, select: { id: true } });
   if (existing) return { created: false, notes: [] };
   const date = day(today());
   const built = await buildAcct(guiaId, date);
   if (!built) return { created: false, notes: [] };
+  // An AWB that was loaded from the Sheet already has its row, which is not linked to the AWB: it is linked, not made again,
+  // or its commission would count twice.
+  const key = awbDigits(built.fields.awb);
+  if (key.length === 11) {
+    const sheetRows = await prisma.acctShipment.findMany({ where: { guiaId: null }, select: { id: true, awb: true } });
+    const sheet = sheetRows.filter((row) => awbDigits(row.awb) === key);
+    if (sheet.length === 1) {
+      await prisma.acctShipment.update({ where: { id: sheet[0].id }, data: { guiaId } });
+      return { created: false, linked: true, notes: [] };
+    }
+  }
   const { client, rules, lines, notes, pickupProvider, transferProvider } = built;
   const totals = totalsOf(lines, rules.kopeInCost);
   const created = await prisma.acctShipment.create({
@@ -215,6 +227,7 @@ export async function missingFromCommissions() {
     take: 200,
     select: { id: true, awb: true, clientLabel: true, createdAt: true, guiaClient: { select: { name: true } } },
   });
+  const sheetKeys = new Set((await prisma.acctShipment.findMany({ where: { guiaId: null }, select: { awb: true } })).map((row) => awbDigits(row.awb)));
   // A client made automatically has only the house as its split, so its AWBs have nobody to pay: they count as having no split.
   const houses = (await prisma.acctPerson.findMany({ where: { houseShare: true }, select: { name: true } })).map((person) => person.name);
   const candidates = await prisma.acctShipment.findMany({
@@ -231,9 +244,61 @@ export async function missingFromCommissions() {
   // A row with a split of the house only is listed once its client has people to pay; a row with no split is always listed.
   const noSplit = candidates.filter((row) => row.splits.length === 0 || ready.has(row.client)).slice(0, 200);
   return {
-    noRow: noRow.map((guia) => ({ id: guia.id, awb: guia.awb || "Draft", client: guia.guiaClient?.name || guia.clientLabel || "—", createdAt: guia.createdAt })),
+    noRow: noRow.map((guia) => ({ id: guia.id, awb: guia.awb || "Draft", client: guia.guiaClient?.name || guia.clientLabel || "—", createdAt: guia.createdAt, inSheet: sheetKeys.has(awbDigits(guia.awb)) })),
     noSplit: noSplit.map((row) => ({ id: row.id, date: row.date, awb: row.awb, client: row.client, clientReady: ready.has(row.client) })),
   };
+}
+
+/**
+ * The AWBs that are in the accounting twice: the row of the Sheet (not linked to the AWB) and a row made from the AWB of the
+ * system. The row of the Sheet keeps the payments, so it is the one that stays.
+ */
+export async function findDuplicateShipments() {
+  const fresh = await prisma.acctShipment.findMany({
+    where: { guiaId: { not: null } },
+    select: { id: true, guiaId: true, awb: true, date: true, client: true, profit: true, splits: { select: { paid: true } } },
+  });
+  const invoices = await prisma.invoice.findMany({ where: { shipmentId: { in: fresh.map((row) => row.id) } }, select: { shipmentId: true, number: true } });
+  const invoiceOf = new Map(invoices.map((invoice) => [invoice.shipmentId as string, invoice.number]));
+  const old = await prisma.acctShipment.findMany({ where: { guiaId: null }, select: { id: true, awb: true, date: true, client: true, profit: true } });
+  const blocked = (row: (typeof fresh)[number]) =>
+    invoiceOf.has(row.id) ? `It has invoice #${invoiceOf.get(row.id)}.` : row.splits.some((split) => split.paid) ? "A commission was already paid on it." : null;
+  const pairs = pairDuplicates(fresh.map((row) => ({ id: row.id, awb: row.awb, blocked: blocked(row) })), old);
+  const freshById = new Map(fresh.map((row) => [row.id, row]));
+  const oldById = new Map(old.map((row) => [row.id, row]));
+  return pairs
+    .map((pair) => ({
+      freshId: pair.freshId,
+      oldId: pair.oldId,
+      awb: pair.awb,
+      blocked: pair.blocked,
+      fresh: freshById.get(pair.freshId)!,
+      old: pair.oldId ? (oldById.get(pair.oldId) ?? null) : null,
+    }))
+    .sort((a, b) => b.fresh.date.getTime() - a.fresh.date.getTime());
+}
+
+/**
+ * Keeps the row of the Sheet, links it to the AWB, and removes the row made from the AWB. Refused when the new row has an
+ * invoice or a commission already paid, since that is not a copy any more.
+ */
+export async function mergeDuplicate(freshId: string, oldId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const fresh = await prisma.acctShipment.findUnique({ where: { id: freshId }, include: { splits: true } });
+  const old = await prisma.acctShipment.findUnique({ where: { id: oldId } });
+  if (!fresh?.guiaId) return { ok: false, error: "The new row was not found." };
+  if (!old || old.guiaId) return { ok: false, error: "The row of the Sheet was not found, or it is already linked." };
+  if (awbDigits(fresh.awb) !== awbDigits(old.awb)) return { ok: false, error: "The two rows are not the same AWB." };
+  if (fresh.splits.some((split) => split.paid)) return { ok: false, error: "A commission was already paid on the new row." };
+  const invoice = await prisma.invoice.findUnique({ where: { shipmentId: freshId }, select: { number: true } });
+  if (invoice) return { ok: false, error: `The new row has invoice #${invoice.number}.` };
+  await prisma.$transaction([
+    prisma.acctShipment.delete({ where: { id: freshId } }),
+    prisma.acctShipment.update({ where: { id: oldId }, data: { guiaId: fresh.guiaId } }),
+  ]);
+  // The cost of a trip was shared among the shipments of the day, and one of them is gone.
+  if (fresh.pickupProvider) await settleTrips(fresh.date, fresh.pickupProvider, "pickup");
+  if (fresh.transferProvider) await settleTrips(fresh.date, fresh.transferProvider, "transfer");
+  return { ok: true };
 }
 
 /** Gives a shipment with no split the split its client has now. The amounts are not touched, so an invoiced shipment is fine. */

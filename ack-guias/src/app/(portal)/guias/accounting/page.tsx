@@ -9,8 +9,8 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { commissionStatus, monthRange, shortDate, usd } from "@/lib/guias/acct-format";
 import { commissionOf } from "@/lib/guias/acct-import";
-import { missingFromCommissions } from "@/lib/guias/acct-service";
-import { catchUpCommissions, createPendingInvoices, recalcAllCommissions, importShipments, setClientPaid } from "@/server/acct-actions";
+import { findDuplicateShipments, missingFromCommissions } from "@/lib/guias/acct-service";
+import { catchUpCommissions, createPendingInvoices, mergeDuplicates, recalcAllCommissions, importShipments, setClientPaid } from "@/server/acct-actions";
 import type { Prisma } from "@prisma/client";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
@@ -60,6 +60,7 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
   const unconfigured = new Set(toConfigure.map((row) => row.name));
   const missing = await missingFromCommissions();
   const missingCount = missing.noRow.length + missing.noSplit.length;
+  const duplicates = await findDuplicateShipments();
   const houses = new Set(persons.filter((person) => person.houseShare).map((person) => person.name));
   const monthOptions = [...new Set(months.map((row) => row.date.toISOString().slice(0, 7)))];
   const owed = shipments.reduce((sum, shipment) => sum + shipment.splits.filter((split) => !houses.has(split.payee) && !split.paid).reduce((inner, split) => inner + commissionOf(shipment.profit, split.pct), 0), 0);
@@ -85,6 +86,51 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
       </div>
       {notice ? <p className="rounded-md bg-secondary px-3 py-2 text-sm">{notice}</p> : null}
       {error ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">{error}</p> : null}
+
+      {duplicates.length > 0 ? (
+        <details open className="rounded-lg border border-[#e0a0a0] bg-[#fff3f3] p-4">
+          <summary className="cursor-pointer text-sm font-medium">
+            {duplicates.length} AWBs are in the accounting twice, so their commission counts double. Choose which to merge.
+          </summary>
+          <form id="duplicates-form" action={mergeDuplicates} className="mt-4 space-y-3">
+            <p className="text-sm text-muted-foreground">
+              The row of the Sheet (the old one) stays, with its payments, and is linked to the AWB. The row made from the AWB is removed. A new row with an invoice or a paid commission is never removed.
+            </p>
+            <div className="overflow-x-auto rounded-md border border-border bg-card">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="border-b border-border text-xs uppercase tracking-[0.12em] text-muted-foreground">
+                  <tr>
+                    <th className="px-3 py-2">
+                      <SelectAll formId="duplicates-form" name="pair" />
+                    </th>
+                    <th className="px-3 py-2">AWB</th>
+                    <th className="px-3 py-2">New row (removed)</th>
+                    <th className="px-3 py-2">Row of the Sheet (stays)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {duplicates.map((row) => (
+                    <tr key={row.freshId} className="border-b border-border last:border-0">
+                      <td className="px-3 py-2">
+                        {row.blocked || !row.oldId ? null : <input type="checkbox" name="pair" value={`${row.freshId}:${row.oldId}`} defaultChecked aria-label={`Select ${row.awb}`} />}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{row.awb}</td>
+                      <td className="px-3 py-2">
+                        {shortDate(row.fresh.date)} · {row.fresh.client} · {usd(row.fresh.profit)}
+                      </td>
+                      <td className="px-3 py-2">
+                        {row.old ? `${shortDate(row.old.date)} · ${row.old.client} · ${usd(row.old.profit)}` : "—"}
+                        {row.blocked ? <span className="ml-2 text-xs text-stuck">Not merged: {row.blocked}</span> : null}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Button type="submit">Merge the chosen duplicates</Button>
+          </form>
+        </details>
+      ) : null}
 
       {missingCount > 0 ? (
         <details open className="rounded-lg border border-[#e8b98a] bg-[#fff8ef] p-4">
@@ -119,7 +165,7 @@ export default async function AccountingShipmentsPage({ searchParams }: { search
                         </Link>
                       </td>
                       <td className="px-3 py-2">{row.client}</td>
-                      <td className="px-3 py-2 text-muted-foreground">No accounting row</td>
+                      <td className="px-3 py-2 text-muted-foreground">{row.inSheet ? "Already in the accounting from the Sheet: it is linked, not made again" : "No accounting row"}</td>
                     </tr>
                   ))}
                   {missing.noSplit.map((row) => (

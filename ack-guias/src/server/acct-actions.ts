@@ -6,7 +6,7 @@ import { canViewFinance, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { shipmentsFromCsv } from "@/lib/guias/acct-import";
-import { applyClientSplits, createAcctForGuia, missingFromCommissions, recalcShipment } from "@/lib/guias/acct-service";
+import { applyClientSplits, createAcctForGuia, mergeDuplicate, missingFromCommissions, recalcShipment } from "@/lib/guias/acct-service";
 import { planShipmentEdit, type EditInput } from "@/lib/guias/commission-edit";
 import { planManualCommission, type ManualCommissionInput } from "@/lib/guias/manual-commission";
 import { createInvoiceForGuia } from "@/lib/guias/invoice-service";
@@ -216,6 +216,7 @@ export async function catchUpCommissions(formData: FormData) {
   const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/accounting?${kind}=${encodeURIComponent(message)}`);
   if (guiaIds.length + shipmentIds.length === 0) back("Choose at least one AWB.", "error");
   let rows = 0;
+  let linked = 0;
   let splits = 0;
   const left: string[] = [];
   for (const id of guiaIds) {
@@ -224,6 +225,7 @@ export async function catchUpCommissions(formData: FormData) {
     try {
       const result = await createAcctForGuia(id);
       if (result.created) rows += 1;
+      else if (result.linked) linked += 1;
       else left.push(`${name} (it already has its row, or it is not issued)`);
     } catch (error) {
       console.error("catch up accounting row", name, error);
@@ -238,7 +240,7 @@ export async function catchUpCommissions(formData: FormData) {
   }
   revalidatePath("/guias/accounting");
   revalidatePath("/guias/commissions");
-  back(`${rows} rows made and ${splits} splits applied.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
+  back(`${rows} rows made, ${linked} linked to the row of the Sheet and ${splits} splits applied.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
 }
 
 /**
@@ -263,6 +265,29 @@ export async function recalcAllCommissions() {
   revalidatePath("/guias/commissions");
   const left = [...reasons].map(([reason, count]) => `${count} × ${reason}`);
   redirect(`/guias/accounting?notice=${encodeURIComponent(`Commissions recalculated for ${done} shipments.${left.length ? ` Left out: ${left.join("; ")}.` : ""}${noSplit.length >= 200 ? " There may be more: press it again." : ""}`)}`);
+}
+
+/**
+ * Merges the AWBs that are in the accounting twice: the row of the Sheet stays, linked to the AWB, and the row made from the
+ * AWB is removed. Each chosen item is "newRowId:sheetRowId".
+ */
+export async function mergeDuplicates(formData: FormData) {
+  await requireFinance();
+  const items = formData.getAll("pair").map(String);
+  const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/accounting?${kind}=${encodeURIComponent(message)}`);
+  if (items.length === 0) back("Choose at least one AWB.", "error");
+  let merged = 0;
+  const left: string[] = [];
+  for (const item of items) {
+    const [freshId, oldId] = item.split(":");
+    const row = await prisma.acctShipment.findUnique({ where: { id: freshId ?? "" }, select: { awb: true } });
+    const result = freshId && oldId ? await mergeDuplicate(freshId, oldId) : ({ ok: false, error: "Bad choice." } as const);
+    if (result.ok) merged += 1;
+    else left.push(`${row?.awb ?? item} (${result.error})`);
+  }
+  revalidatePath("/guias/accounting");
+  revalidatePath("/guias/commissions");
+  back(`${merged} duplicates merged: the row of the Sheet stays and is linked to its AWB.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
 }
 
 /** Marks the chosen commissions as paid to the person, as of today, or back as unpaid. */
