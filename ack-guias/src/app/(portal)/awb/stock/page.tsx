@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectAll } from "@/components/select-all";
+import { StockSelection } from "@/components/stock-selection";
 import { Textarea } from "@/components/ui/textarea";
 import { canManageGuias } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
@@ -72,6 +73,7 @@ export default async function AwbStockPage({
     counts[row.status] = (counts[row.status] ?? 0) + row._count;
     byPrefix.set(row.prefix, counts);
   }
+  const availableCount = groups.filter((row) => row.status === "available" && (!filterPrefix || row.prefix === filterPrefix)).reduce((sum, row) => sum + row._count, 0);
   const link = (prefix: string, status: string) => `/awb/stock?prefix=${prefix}${status ? `&status=${status}` : ""}#numbers`;
   const returnTo = `/awb/stock?${new URLSearchParams({ ...(filterPrefix ? { prefix: filterPrefix } : {}), ...(filterStatus ? { status: filterStatus } : {}), ...(q ? { q } : {}) }).toString()}`;
 
@@ -188,6 +190,7 @@ export default async function AwbStockPage({
         <p className="text-xs text-muted-foreground">
           {matching > SHOWN ? `Showing the first ${SHOWN} of ${matching}. Filter to find the rest.` : `${matching} ${matching === 1 ? "number" : "numbers"}.`} Change the status by hand when something happened outside the system (a number booked by phone, used on a paper AWB, lost). A number that an AWB holds is changed from the AWB.
         </p>
+        <StockSelection formId="bulk-form" availableCount={availableCount} prefix={filterPrefix} />
         <form id="bulk-form" action={setStockStatusBulk} className="flex flex-wrap items-center gap-2 rounded-md bg-secondary px-3 py-2 text-sm">
           <input type="hidden" name="returnTo" value={returnTo} />
           <span className="font-medium">With the numbers ticked:</span>
@@ -229,7 +232,7 @@ export default async function AwbStockPage({
               rows.map((row) => (
                 <tr key={row.id} className="border-t border-border align-middle">
                   <td className="py-2">
-                    {row.documentId ? null : <input type="checkbox" name="ids" value={row.id} form="bulk-form" aria-label={`Tick ${row.awb}`} />}
+                    {row.documentId ? null : <input type="checkbox" name="ids" value={row.id} form="bulk-form" data-status={row.status} aria-label={`Tick ${row.awb}`} />}
                   </td>
                   <td className="py-2 font-mono">{row.awb}</td>
                   <td className="py-2">
