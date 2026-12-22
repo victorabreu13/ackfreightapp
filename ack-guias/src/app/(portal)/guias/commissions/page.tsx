@@ -1,21 +1,26 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AddCommission } from "@/components/add-commission";
-import { CommissionRow } from "@/components/commission-row";
+import { CommissionsBoard, type CommissionBoardRow } from "@/components/commissions-board";
 import { GuiaEyebrow } from "@/components/guia-eyebrow";
-import { SelectAll } from "@/components/select-all";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { canViewFinance, isAdmin } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { shortDate, usd } from "@/lib/guias/acct-format";
+import { isoDay, usd } from "@/lib/guias/acct-format";
 import { commissionOf } from "@/lib/guias/acct-import";
+import { commissionDateWhere, commissionMonths, resolveInvoiceNo } from "@/lib/guias/commission-list";
 import { markCommissions, setClientPaid } from "@/server/acct-actions";
+import type { Prisma } from "@prisma/client";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
   return Array.isArray(value) ? value[0] : value;
 }
+
+const SELECT = "h-10 rounded-md border border-input bg-background px-3 text-sm";
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 
 export default async function CommissionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getSessionUser();
@@ -26,6 +31,9 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
   const error = one(params, "error");
   const status = one(params, "status") ?? "unpaid";
   const clientPaidOnly = one(params, "clientPaid") === "1";
+  const month = one(params, "month") ?? "";
+  const from = one(params, "from") ?? "";
+  const to = one(params, "to") ?? "";
 
   const people = await prisma.acctPerson.findMany({ where: { houseShare: false }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }] });
   const houses = (await prisma.acctPerson.findMany({ where: { houseShare: true }, select: { name: true } })).map((person) => person.name);
@@ -44,22 +52,74 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
     totals.set(split.payee, row);
   }
 
-  const rows = person
+  const monthRows = await prisma.acctShipment.findMany({
+    where: { splits: { some: { payee: { notIn: houses } } } },
+    select: { date: true },
+  });
+  const monthOptions = commissionMonths(monthRows.map((row) => row.date));
+  const dateWhere = commissionDateWhere(month, from, to);
+  const shipmentWhere: Prisma.AcctShipmentWhereInput = {
+    ...(clientPaidOnly ? { clientPaid: true } : {}),
+    ...(dateWhere ? { date: dateWhere } : {}),
+  };
+
+  const splits = person
     ? await prisma.acctSplit.findMany({
         where: {
           payee: person.name,
           ...(status === "unpaid" ? { paid: false } : status === "paid" ? { paid: true } : {}),
-          ...(clientPaidOnly ? { shipment: { clientPaid: true } } : {}),
+          ...(Object.keys(shipmentWhere).length ? { shipment: shipmentWhere } : {}),
         },
         orderBy: [{ shipment: { date: "desc" } }],
-        take: 500,
         include: { shipment: { include: { splits: { orderBy: { payee: "asc" } } } } },
       })
     : [];
-  const invoices = await prisma.invoice.findMany({ where: { shipmentId: { in: rows.map((split) => split.shipmentId) } }, select: { shipmentId: true, number: true, status: true } });
+  const shipmentIds = [...new Set(splits.map((split) => split.shipmentId))];
+  const guiaIds = [...new Set(splits.map((split) => split.shipment.guiaId).filter((id): id is string => Boolean(id)))];
+  const [invoices, guias] = await Promise.all([
+    shipmentIds.length ? prisma.invoice.findMany({ where: { shipmentId: { in: shipmentIds } }, select: { shipmentId: true, number: true, status: true } }) : Promise.resolve([]),
+    guiaIds.length ? prisma.airWaybillDocument.findMany({ where: { id: { in: guiaIds } }, select: { id: true, invoiceNumber: true, qboDocNumber: true } }) : Promise.resolve([]),
+  ]);
   const invoiceOf = new Map(invoices.map((invoice) => [invoice.shipmentId, { number: invoice.number, status: invoice.status }]));
-  const shown = rows.reduce((sum, split) => sum + commissionOf(split.shipment.profit, split.pct), 0);
-  const base = (over: Record<string, string>) => `/guias/commissions?${new URLSearchParams({ person: person?.name ?? "", status, ...(clientPaidOnly ? { clientPaid: "1" } : {}), ...over }).toString()}`;
+  const guiaOf = new Map(guias.map((guia) => [guia.id, guia]));
+  const rows: CommissionBoardRow[] = splits.map((split) => {
+    const invoice = invoiceOf.get(split.shipmentId) ?? null;
+    const guia = split.shipment.guiaId ? guiaOf.get(split.shipment.guiaId) : undefined;
+    const invoiceNo = resolveInvoiceNo(split.shipment.invoiceNo, invoice?.number, guia?.invoiceNumber, guia?.qboDocNumber);
+    return {
+      splitId: split.id,
+      shipmentId: split.shipmentId,
+      date: isoDay(split.shipment.date),
+      awb: split.shipment.awb,
+      client: split.shipment.client,
+      airline: split.shipment.airline,
+      invoiceNo,
+      clientPaid: split.shipment.clientPaid,
+      profit: split.shipment.profit,
+      pct: split.pct,
+      commission: commissionOf(split.shipment.profit, split.pct),
+      paid: split.paid,
+      paidOn: isoDay(split.paidDate),
+      invoice,
+      shipment: {
+        id: split.shipment.id, awb: split.shipment.awb, kopeInCost: split.shipment.kopeInCost, invoicedOverride: split.shipment.invoicedOverride,
+        invoiceNo: invoiceNo || split.shipment.invoiceNo, note: split.shipment.note, manualFields: split.shipment.manualFields,
+        airCost: split.shipment.airCost, airSold: split.shipment.airSold, pickupCost: split.shipment.pickupCost, pickupSold: split.shipment.pickupSold,
+        handlingCost: split.shipment.handlingCost, handlingSold: split.shipment.handlingSold, transferCost: split.shipment.transferCost, transferSold: split.shipment.transferSold,
+        kopeHandling: split.shipment.kopeHandling, insuranceCost: split.shipment.insuranceCost, insuranceSold: split.shipment.insuranceSold, aes: split.shipment.aes, awbFee: split.shipment.awbFee, otherCost: split.shipment.otherCost, otherSold: split.shipment.otherSold,
+      },
+      splits: split.shipment.splits.map((item) => ({ id: item.id, payee: item.payee, pct: item.pct, paid: item.paid, house: houses.includes(item.payee) })),
+    };
+  });
+  const filterParams = {
+    person: person?.name ?? "",
+    status,
+    ...(clientPaidOnly ? { clientPaid: "1" } : {}),
+    ...(month ? { month } : {}),
+    ...(from ? { from } : {}),
+    ...(to ? { to } : {}),
+  };
+  const base = (over: Record<string, string>) => `/guias/commissions?${new URLSearchParams({ ...filterParams, ...over }).toString()}`;
 
   return (
     <div className="space-y-6">
@@ -87,14 +147,33 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
 
       {person ? (
         <>
-          <form className="flex flex-wrap items-center gap-3 text-sm">
+          <form className="flex flex-wrap items-end gap-3 text-sm">
             <input type="hidden" name="person" value={person.name} />
-            <select name="status" defaultValue={status} aria-label="Status" className="h-10 rounded-md border border-input bg-background px-3">
+            <label className="space-y-1 text-xs text-muted-foreground">
+              Period / Month
+              <select name="month" defaultValue={month} aria-label="Period / Month" className={`${SELECT} block`}>
+                <option value="">All months</option>
+                {monthOptions.map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">
+              From
+              <Input name="from" type="date" defaultValue={from} className="h-10 w-40" />
+            </label>
+            <label className="space-y-1 text-xs text-muted-foreground">
+              To
+              <Input name="to" type="date" defaultValue={to} className="h-10 w-40" />
+            </label>
+            <select name="status" defaultValue={status} aria-label="Status" className={SELECT}>
               <option value="unpaid">Unpaid</option>
               <option value="paid">Paid</option>
               <option value="all">All</option>
             </select>
-            <label className="flex items-center gap-2">
+            <label className="flex h-10 items-center gap-2">
               <input type="checkbox" name="clientPaid" value="1" defaultChecked={clientPaidOnly} />
               Only where the client has paid
             </label>
@@ -105,95 +184,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
 
           {isAdmin(user) ? <AddCommission people={people.map((item) => item.name)} clients={clientNames} defaultPerson={person.name} /> : null}
 
-          <form id="commission-form" action={markCommissions} className="space-y-3">
-            <input type="hidden" name="person" value={person.name} />
-            <input type="hidden" name="returnTo" value={base({})} />
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card p-3 text-sm">
-              <span className="text-muted-foreground">
-                {rows.length} commissions · {usd(shown)}
-              </span>
-              <Button type="submit" name="mode" value="paid" size="sm">
-                Mark commissions as paid
-              </Button>
-              <Button type="submit" name="mode" value="unpaid" variant="outline" size="sm">
-                Mark as unpaid
-              </Button>
-              <span className="text-xs text-muted-foreground">Paid means ACK paid the person. Whether the client paid the invoice is marked in the Client paid column.</span>
-            </div>
-            <div className="overflow-x-auto rounded-lg border border-border bg-card">
-              <table className="w-full min-w-[860px] text-left text-sm">
-                <thead className="border-b border-border text-xs uppercase tracking-[0.12em] text-muted-foreground">
-                  <tr>
-                    <th className="w-8 px-1 py-2">
-                      <span className="sr-only">Detail</span>
-                    </th>
-                    <th className="px-3 py-2">
-                      <SelectAll formId="commission-form" name="splitId" />
-                    </th>
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2">AWB</th>
-                    <th className="px-3 py-2">Client</th>
-                    <th className="px-3 py-2">Inv #</th>
-                    <th className="px-3 py-2">Client paid</th>
-                    <th className="px-3 py-2 text-right">Profit</th>
-                    <th className="px-3 py-2 text-right">%</th>
-                    <th className="px-3 py-2 text-right">Commission</th>
-                    <th className="px-3 py-2">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.length === 0 ? (
-                    <tr>
-                      <td colSpan={11} className="px-3 py-6 text-muted-foreground">
-                        Nothing here for this filter.
-                      </td>
-                    </tr>
-                  ) : (
-                    rows.map((split) => (
-                      <CommissionRow
-                        key={split.id}
-                        columns={11}
-                        invoice={invoiceOf.get(split.shipmentId) ?? null}
-                        shipment={{
-                          id: split.shipment.id, awb: split.shipment.awb, kopeInCost: split.shipment.kopeInCost, invoicedOverride: split.shipment.invoicedOverride,
-                          invoiceNo: split.shipment.invoiceNo, note: split.shipment.note, manualFields: split.shipment.manualFields,
-                          airCost: split.shipment.airCost, airSold: split.shipment.airSold, pickupCost: split.shipment.pickupCost, pickupSold: split.shipment.pickupSold,
-                          handlingCost: split.shipment.handlingCost, handlingSold: split.shipment.handlingSold, transferCost: split.shipment.transferCost, transferSold: split.shipment.transferSold,
-                          kopeHandling: split.shipment.kopeHandling, insuranceCost: split.shipment.insuranceCost, insuranceSold: split.shipment.insuranceSold, aes: split.shipment.aes, awbFee: split.shipment.awbFee, otherCost: split.shipment.otherCost, otherSold: split.shipment.otherSold,
-                        }}
-                        splits={split.shipment.splits.map((item) => ({ id: item.id, payee: item.payee, pct: item.pct, paid: item.paid, house: houses.includes(item.payee) }))}
-                      >
-                        <td className="px-3 py-2">
-                          <input type="checkbox" name="splitId" value={split.id} aria-label={`Select ${split.shipment.awb}`} />
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-2">{shortDate(split.shipment.date)}</td>
-                        <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">{split.shipment.awb}</td>
-                        <td className="px-3 py-2">{split.shipment.client}</td>
-                        <td className="px-3 py-2">{split.shipment.invoiceNo ?? ""}</td>
-                        <td className="px-3 py-2">
-                          <button
-                            type="submit"
-                            formAction={setClientPaid}
-                            name="id"
-                            value={split.shipment.id}
-                            formNoValidate
-                            title={split.shipment.clientPaid ? "The client paid this invoice. Click to mark it open." : "Click when the client pays this invoice."}
-                            className={`rounded-full px-2 py-0.5 text-xs ${split.shipment.clientPaid ? "bg-[#e7f6ec] text-[#14532d]" : "bg-secondary"}`}
-                          >
-                            {split.shipment.clientPaid ? "Paid" : "Open"}
-                          </button>
-                        </td>
-                        <td className="px-3 py-2 text-right">{usd(split.shipment.profit)}</td>
-                        <td className="px-3 py-2 text-right">{split.pct}%</td>
-                        <td className="px-3 py-2 text-right font-medium">{usd(commissionOf(split.shipment.profit, split.pct))}</td>
-                        <td className="px-3 py-2">{split.paid ? "Paid" : "Owed"}</td>
-                      </CommissionRow>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </form>
+          <CommissionsBoard person={person.name} today={today()} rows={rows} returnTo={base({})} markCommissions={markCommissions} setClientPaid={setClientPaid} />
         </>
       ) : (
         <p className="rounded-lg border border-dashed border-border p-6 text-sm text-muted-foreground">There is nobody on the team yet.</p>

@@ -9,6 +9,7 @@ import { shipmentsFromCsv } from "@/lib/guias/acct-import";
 import { applyClientSplits, createAcctForGuia, mergeDuplicate, missingFromCommissions, recalcShipment, removeOrphanShipment } from "@/lib/guias/acct-service";
 import { planShipmentEdit, type EditInput } from "@/lib/guias/commission-edit";
 import { planManualCommission, type ManualCommissionInput } from "@/lib/guias/manual-commission";
+import { parsePaidOn } from "@/lib/guias/commission-list";
 import { createInvoiceForGuia } from "@/lib/guias/invoice-service";
 
 function text(value: FormDataEntryValue | null): string {
@@ -311,17 +312,25 @@ export async function removeOrphanShipments(formData: FormData) {
   back(`${removed} rows removed with their draft invoices.${left.length ? ` Left out: ${left.join("; ")}.` : ""}`);
 }
 
-/** Marks the chosen commissions as paid to the person, as of today, or back as unpaid. */
+/** Marks the chosen commissions as paid to the person, on the chosen Paid on day (today when none is given), or back as unpaid. */
 export async function markCommissions(formData: FormData) {
   await requireFinance();
   const ids = formData.getAll("splitId").map((value) => String(value));
   const paid = text(formData.get("mode")) !== "unpaid";
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+  const date = paid ? parsePaidOn(text(formData.get("paidOn")), today) : null;
   const person = text(formData.get("person"));
-  const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/commissions?${person ? `person=${encodeURIComponent(person)}&` : ""}${kind}=${encodeURIComponent(message)}`);
+  const returnTo = text(formData.get("returnTo"));
+  const back = (message: string, kind: "notice" | "error" = "notice"): never => {
+    const target = returnTo.startsWith("/guias/commissions") ? returnTo : `/guias/commissions${person ? `?person=${encodeURIComponent(person)}` : ""}`;
+    const url = new URL(target, "http://commissions.local");
+    url.searchParams.set(kind, message);
+    redirect(`${url.pathname}?${url.searchParams.toString()}`);
+  };
   if (ids.length === 0) back("Choose at least one commission.", "error");
-  const result = await prisma.acctSplit.updateMany({ where: { id: { in: ids } }, data: { paid, paidDate: paid ? day(date) : null } });
+  if (paid && !date) back("Paid on must be a date as YYYY-MM-DD.", "error");
+  const result = await prisma.acctSplit.updateMany({ where: { id: { in: ids } }, data: { paid, paidDate: paid ? day(date as string) : null } });
   revalidatePath("/guias/commissions");
   revalidatePath("/guias/accounting");
-  back(paid ? `${result.count} commissions marked as paid${person ? ` to ${person}` : ""}.` : `${result.count} commissions marked as unpaid.`);
+  back(paid ? `${result.count} commissions marked as paid${person ? ` to ${person}` : ""}${date ? ` on ${date}` : ""}.` : `${result.count} commissions marked as unpaid.`);
 }

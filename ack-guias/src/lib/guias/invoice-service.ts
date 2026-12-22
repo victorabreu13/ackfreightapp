@@ -51,7 +51,10 @@ export async function createInvoiceForGuia(guiaId: string): Promise<{ created: b
   const shipment = await prisma.acctShipment.findUnique({ where: { guiaId } });
   if (!shipment) return { created: false, note: "The AWB has no accounting row yet." };
   const already = await prisma.invoice.findUnique({ where: { shipmentId: shipment.id }, select: { number: true } });
-  if (already) return { created: false, number: already.number };
+  if (already) {
+    if (!shipment.invoiceNo?.trim()) await prisma.acctShipment.update({ where: { id: shipment.id }, data: { invoiceNo: String(already.number) } });
+    return { created: false, number: already.number };
+  }
 
   const [guia, client, pickup] = await Promise.all([
     prisma.airWaybillDocument.findUnique({ where: { id: guiaId }, select: { departure: true, guiaClientId: true } }),
@@ -87,6 +90,10 @@ export async function createInvoiceForGuia(guiaId: string): Promise<{ created: b
       lines: { create: linesData(lines) },
     },
   });
+  // The commissions and shipments lists read Inv # from the accounting row.
+  if (!shipment.invoiceNo?.trim()) {
+    await prisma.acctShipment.update({ where: { id: shipment.id }, data: { invoiceNo: String(number) } });
+  }
   return { created: true, number };
 }
 

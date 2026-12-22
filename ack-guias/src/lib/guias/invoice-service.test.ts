@@ -14,7 +14,14 @@ const state: { shipments: Row[]; invoices: Row[]; counter: Row | null; client: R
       return state.counter;
     },
   },
-  acctShipment: { findUnique: async ({ where }: { where: Row }) => state.shipments.find((row) => row.guiaId === where.guiaId) ?? null },
+  acctShipment: {
+    findUnique: async ({ where }: { where: Row }) => state.shipments.find((row) => row.guiaId === where.guiaId) ?? null,
+    update: async ({ where, data }: { where: Row; data: Row }) => {
+      const row = state.shipments.find((item) => item.id === where.id);
+      if (row) Object.assign(row, data);
+      return row;
+    },
+  },
   invoice: {
     findUnique: async ({ where }: { where: Row }) => state.invoices.find((row) => row.shipmentId === where.shipmentId) ?? null,
     create: async ({ data }: { data: Row }) => {
@@ -60,6 +67,7 @@ test("the draft invoice of an AWB holds the charges of its accounting row and th
   assert.equal(invoice.lines.create[0].description, "PACIFIKO LLC, 8504 NW 70 ST");
   assert.equal((invoice.lines.create[0].serviceDate as Date).toISOString().slice(0, 10), "2026-10-31");
   assert.equal(invoice.lines.create[3].description, "MIA-GUA AWB 045-56631411");
+  assert.equal(state.shipments[0].invoiceNo, "3000");
 });
 
 test("a client without address or emails still gets its draft, with a note for accounting", async () => {
