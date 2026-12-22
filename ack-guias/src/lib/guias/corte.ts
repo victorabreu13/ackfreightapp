@@ -3,6 +3,7 @@ import { join } from "node:path";
 import bwipjs from "bwip-js/node";
 import PDFDocument from "pdfkit";
 import { cityForAirport, codeForPlace, countryForAirport } from "@/lib/awb/airports";
+import { faceAgent } from "@/lib/guias/face-agents";
 import { tsaIacFor, type CompanyView } from "@/lib/guias/company-profile";
 import { DG_HANDLING_LINE, LITHIUM_BOX_CENTER, lithiumSectionIIStatements, parseLithiumTypes, parseUnNumbers } from "@/lib/guias/dg";
 import { addressOnly } from "@/lib/guias/dg/party-text";
@@ -491,7 +492,9 @@ export async function renderCorteAwb(document: GuiaRecord, company: CompanyView,
   const tel = [phone ? `TEL: ${phone}` : "", email].filter(Boolean).join("   ");
   const countryLine = address.find((line) => /UNITED STATES/i.test(line)) ?? "";
   const bodyLines = address.filter((line) => line !== countryLine);
-  const agentLines = [name, bodyLines.join(" ").replace(/,\s*$/, "") + (countryLine ? "," : ""), countryLine].map((line) => line.trim()).filter(Boolean);
+  // The AWB can name another company as the agent. The rest of it stays ACK.
+  const other = faceAgent(document.faceAgent);
+  const agentLines = other ? [other.name, ...other.lines] : [name, bodyLines.join(" ").replace(/,\s*$/, "") + (countryLine ? "," : ""), countryLine].map((line) => line.trim()).filter(Boolean);
 
   return pdf("LETTER", (doc) => {
     doc.info.Title = `${house ? "HAWB" : "AWB"} ${document.awb || "DRAFT"}`;
@@ -519,7 +522,7 @@ export async function renderCorteAwb(document: GuiaRecord, company: CompanyView,
         houseNumber: house ? document.awb : "",
         bottomNumber: house ? house.master : `${document.prefix} ${document.serial}`,
         agentLines,
-        tel,
+        tel: other ? other.contact : tel,
         // The Agent's IATA Code and Account No. are always left blank on the printed air waybill.
         iata: "",
         account: "",

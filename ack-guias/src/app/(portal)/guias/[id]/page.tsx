@@ -473,6 +473,7 @@ export default async function GuiaDetailPage({
         screened={document.screened}
         carrierOptions={carrierOptions}
         carrierId={document.carrierId || ""}
+        faceAgentKey={document.faceAgent || ""}
       />
 
       {canManageGuias(user) ? (

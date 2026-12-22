@@ -7,6 +7,7 @@ import { GuiaLookupInput, type LookupType } from "@/components/guia-lookup-input
 import { Input } from "@/components/ui/input";
 import { TruckerInput } from "@/components/trucker-input";
 import { Label } from "@/components/ui/label";
+import { FACE_AGENTS } from "@/lib/guias/face-agents";
 import { isLithiumPi, LITHIUM_TYPES, onlyLithiumUn, parseLithiumTypes } from "@/lib/guias/dg";
 import type { GuiaValues } from "@/lib/guias/extract";
 import { ROUNDED_GUIA_FIELDS, roundUpText } from "@/lib/guias/round-up";
@@ -69,6 +70,7 @@ export function GuiaForm({
   awbOptions = [],
   carrierOptions = [],
   carrierId = "",
+  faceAgentKey = "",
 }: {
   mode: "new" | "edit";
   id?: string;
@@ -95,8 +97,11 @@ export function GuiaForm({
   /** The carriers of the list, for the Carrier field that follows Destination. */
   carrierOptions?: Array<{ id: string; label: string }>;
   carrierId?: string;
+  /** The company in the Issuing Carrier's Agent box. Empty is ACK TEAM LLC. */
+  faceAgentKey?: string;
 }) {
   const [carrier, setCarrier] = useState(carrierId);
+  const [agent, setAgent] = useState(faceAgentKey);
   const [paste, setPaste] = useState("");
   // The instructions box stays closed until the team wants it, so it takes no room when it is not used.
   const [showInstructions, setShowInstructions] = useState(false);
@@ -278,6 +283,22 @@ export function GuiaForm({
                 <p className="text-xs text-muted-foreground">
                   Prints in By First Carrier and, with its address, under Issued By. The list is under Recursos, Carriers.
                 </p>
+                <Label htmlFor="faceAgent" className="block pt-2">Issuing carrier&apos;s agent</Label>
+                <select
+                  id="faceAgent"
+                  name="faceAgent"
+                  value={agent}
+                  onChange={(event) => setAgent(event.target.value)}
+                  className="block h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                >
+                  <option value="">ACK TEAM LLC</option>
+                  {FACE_AGENTS.map((option) => (
+                    <option key={option.key} value={option.key}>
+                      {option.name}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-xs text-muted-foreground">Changes only the agent box of the printed AWB.</p>
               </div>
             ) : null}
             </Fragment>

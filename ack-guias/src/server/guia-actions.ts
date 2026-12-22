@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { miamiDate, signatureFor } from "@/lib/awb/document";
+import { faceAgent } from "@/lib/guias/face-agents";
 import { destinationCountry, routingTo } from "@/lib/guias/awb-face";
 import { assignDraftAwb, issueErrorMessage, issueWaybillAtomic, releaseDraftAwb } from "@/lib/awb/issue";
 import { canManageGuias, isAdmin } from "@/lib/access";
@@ -130,6 +131,7 @@ export async function saveNewGuia(formData: FormData) {
       grossManual: values.grossKg !== "",
       chargeableManual: values.chargeableKg !== "",
       aircraft: aircraftFrom(formData.get("aircraft")) || null,
+      faceAgent: faceAgent(text(formData.get("faceAgent")))?.key ?? null,
       screened: text(formData.get("screened")) === "1" || text(formData.get("bup")) === "1",
       truckerName: blank(text(formData.get("truckerName"))),
       pickupTruckerName: blank(text(formData.get("pickupTruckerName"))),
@@ -187,6 +189,7 @@ export async function saveGuia(formData: FormData) {
       ...documentData(values, uniqueReview, snippetsFromForm(formData), billTo?.id ?? null),
       ...manualFlags,
       aircraft: aircraftFrom(formData.get("aircraft")) || null,
+      faceAgent: faceAgent(text(formData.get("faceAgent")))?.key ?? null,
       screened: text(formData.get("screened")) === "1" || text(formData.get("bup")) === "1",
       truckerName: blank(text(formData.get("truckerName"))),
       pickupTruckerName: blank(text(formData.get("pickupTruckerName"))),
