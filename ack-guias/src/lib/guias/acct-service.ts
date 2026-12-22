@@ -57,8 +57,10 @@ export async function syncShipmentWithInvoice(shipmentId: string, invoiceLines: 
   const changed = { ...shipment, ...sold, invoicedOverride: null };
   const totals = totalsFromShipment(changed);
   const same = (Object.keys(sold) as Array<keyof typeof sold>).every((key) => shipment[key] === sold[key]);
-  if (same && shipment.invoicedOverride === null && totals.invoiced === shipment.invoiced && totals.profit === shipment.profit) return;
-  await prisma.acctShipment.update({ where: { id: shipmentId }, data: { ...sold, invoicedOverride: null, ...totals } });
+  const invoice = await prisma.invoice.findUnique({ where: { shipmentId }, select: { number: true } });
+  const invoiceNo = !shipment.invoiceNo?.trim() && invoice ? String(invoice.number) : shipment.invoiceNo;
+  if (same && shipment.invoicedOverride === null && totals.invoiced === shipment.invoiced && totals.profit === shipment.profit && invoiceNo === shipment.invoiceNo) return;
+  await prisma.acctShipment.update({ where: { id: shipmentId }, data: { ...sold, invoicedOverride: null, ...totals, invoiceNo } });
 }
 
 /**

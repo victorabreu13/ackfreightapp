@@ -182,6 +182,13 @@ export async function createQboInvoice(formData: FormData) {
         invoicedBy: guia.invoicedBy ?? user.email,
       },
     });
+    const invoiceNo = (guia.invoiceNumber ?? created.docNumber ?? "").trim();
+    if (invoiceNo) {
+      await prisma.acctShipment.updateMany({
+        where: { guiaId: guia.id, OR: [{ invoiceNo: null }, { invoiceNo: "" }] },
+        data: { invoiceNo },
+      });
+    }
   } catch (error) {
     await prisma.airWaybillDocument.updateMany({
       where: { id: guia.id, agentKey: guia.agentKey, qboInvoiceId: claim },
