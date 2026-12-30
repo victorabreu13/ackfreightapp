@@ -42,7 +42,7 @@ ALTER TABLE "InvoiceAwb" ADD CONSTRAINT "InvoiceAwb_invoiceId_fkey" FOREIGN KEY 
 -- Company defaults for new issues. Existing shipments keep the amounts they already have.
 INSERT INTO "AcctSetting" ("key", "value", "updatedAt") VALUES ('aesFee', 35, CURRENT_TIMESTAMP)
 ON CONFLICT ("key") DO NOTHING;
-INSERT INTO "AcctSetting" ("key", "value", "updatedAt") VALUES ('defaultAwbFee', 0, CURRENT_TIMESTAMP)
+INSERT INTO "AcctSetting" ("key", "value", "updatedAt") VALUES ('defaultAwbFee', 50, CURRENT_TIMESTAMP)
 ON CONFLICT ("key") DO NOTHING;
-INSERT INTO "AcctSetting" ("key", "value", "updatedAt") VALUES ('unFee', 0, CURRENT_TIMESTAMP)
+INSERT INTO "AcctSetting" ("key", "value", "updatedAt") VALUES ('unFee', 100, CURRENT_TIMESTAMP)
 ON CONFLICT ("key") DO NOTHING;

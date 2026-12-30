@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   AES_FEE,
+  DEFAULT_AWB_FEE,
+  UN_FEE,
   aesAmount,
   awbFeeAmount,
   chwDiffers,
@@ -31,11 +33,16 @@ test("DG needs a UN number and a confirmed SPOT rate, and does not use the contr
 });
 
 test("AES is 35 when the AWB has an ITN, and the AWB fee falls back to the company default", () => {
+  assert.equal(AES_FEE, 35);
+  assert.equal(DEFAULT_AWB_FEE, 50);
+  assert.equal(UN_FEE, 100);
   assert.equal(aesAmount("X2026"), AES_FEE);
   assert.equal(aesAmount(""), 0);
-  assert.equal(awbFeeAmount(50, 10), 50);
+  assert.equal(awbFeeAmount(45, 10), 45);
   assert.equal(awbFeeAmount(0, 25), 25);
+  assert.equal(awbFeeAmount(0), 50);
   assert.equal(unFeeAmount(true, null, 40), 40);
+  assert.equal(unFeeAmount(true, null), 100);
   assert.equal(unFeeAmount(false, 40, 40), 0);
 });
 

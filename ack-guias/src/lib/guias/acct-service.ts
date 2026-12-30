@@ -6,7 +6,7 @@ import { AMOUNT_KEYS, isManual, soldFromInvoiceLines } from "@/lib/guias/commiss
 import { awbDigits, pairDuplicates } from "@/lib/guias/acct-duplicates";
 import { pickupTruckerOf } from "@/lib/guias/files";
 import { ensureAcctClientByName, ensureAcctClientFor } from "@/lib/guias/acct-link";
-import { aesAmount, awbFeeAmount, unFeeAmount } from "@/lib/guias/billing-rules";
+import { AES_FEE, DEFAULT_AWB_FEE, UN_FEE, aesAmount, awbFeeAmount, unFeeAmount } from "@/lib/guias/billing-rules";
 import { normalizeBillToName } from "@/lib/guias/bill-to-name";
 
 /** The accounting row of an AWB: made when the AWB is issued, from its numbers, its client and its truckers. */
@@ -168,15 +168,15 @@ async function buildAcct(guiaId: string, date: Date) {
   const dgRate = dg && guia.dgSpotRate && guia.dgSpotRate > 0 ? guia.dgSpotRate : null;
   if (dg && !dgRate) notes.push("This AWB is dangerous goods and has no confirmed DG or SPOT rate: the contract rate was not applied.");
   const sellRate = dg ? dgRate : (rules.flatSellPerKg ?? lane?.sellRate ?? null);
-  const billedRules = dg ? { ...rules, flatSellPerKg: dgRate, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee) } : { ...rules, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee) };
+  const billedRules = dg ? { ...rules, flatSellPerKg: dgRate, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee ?? DEFAULT_AWB_FEE) } : { ...rules, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee ?? DEFAULT_AWB_FEE) };
   const lines = linesFor({
     rules: billedRules, gross, chw, cargoValue: 0,
     lane: dg ? { cost: lane?.buyRate ?? null, sell: dgRate } : lane ? { cost: lane.buyRate, sell: lane.sellRate } : null,
     ulds, uldHandling,
     minimums: { pickup: settings.minPickupSold ?? 75, handling: settings.minHandlingSold ?? 75, transfer: settings.minTransferSold ?? 75 },
-    pickupCost: tiered(pickupRule, pcs), transferCost: tiered(transferRule, pcs), aes: aesAmount(guia.aesItn, settings.aesFee ?? 35),
+    pickupCost: tiered(pickupRule, pcs), transferCost: tiered(transferRule, pcs), aes: aesAmount(guia.aesItn, settings.aesFee ?? AES_FEE),
   });
-  const declarationFee = unFeeAmount(dg, guia.unFee, settings.unFee);
+  const declarationFee = unFeeAmount(dg, guia.unFee, settings.unFee ?? UN_FEE);
   if (declarationFee > 0) {
     lines.otherSold = declarationFee;
     lines.otherCost = 0;

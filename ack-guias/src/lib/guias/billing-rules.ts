@@ -1,6 +1,8 @@
 /** Billing rules for issuing and invoicing an AWB. Existing issued AWBs are not rewritten. */
 
 export const AES_FEE = 35;
+export const DEFAULT_AWB_FEE = 50;
+export const UN_FEE = 100;
 export const UNCONFIRMED_CLIENT = "por confirmar";
 export const CHW_AFTER_INVOICE_ALERT = "El peso cambió después de facturar. Revisar factura.";
 export const SERVICE_REVIEW_LABEL = "Servicio realizado - revisar facturación";
@@ -37,13 +39,13 @@ export function aesAmount(aesItn: string | null | undefined, fee = AES_FEE): num
   return (aesItn ?? "").trim() ? fee : 0;
 }
 
-export function awbFeeAmount(clientFee: number | null | undefined, defaultFee: number | null | undefined): number {
+export function awbFeeAmount(clientFee: number | null | undefined, defaultFee: number | null | undefined = DEFAULT_AWB_FEE): number {
   if (typeof clientFee === "number" && clientFee > 0) return clientFee;
   if (typeof defaultFee === "number" && defaultFee > 0) return defaultFee;
   return 0;
 }
 
-export function unFeeAmount(dg: boolean, typed: number | null | undefined, defaultFee: number | null | undefined): number {
+export function unFeeAmount(dg: boolean, typed: number | null | undefined, defaultFee: number | null | undefined = UN_FEE): number {
   if (!dg) return 0;
   if (typeof typed === "number" && typed > 0) return typed;
   if (typeof defaultFee === "number" && defaultFee > 0) return defaultFee;

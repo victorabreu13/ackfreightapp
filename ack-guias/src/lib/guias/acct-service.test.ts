@@ -142,6 +142,8 @@ test("what could not be worked out is written in the note of the row", async () 
   assert.match(note, /No rate for LATAM to MIA/);
   assert.match(note, /"KAY AIR DELIVERY" is not a provider/);
   assert.equal(state.splits.length, 0);
+  // A client with no AWB fee of its own takes the company default of $50.
+  assert.equal(state.shipments[0].awbFee, 50);
 });
 
 test("an AWB that was loaded from the Sheet is linked to its row, not made again", async () => {
