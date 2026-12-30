@@ -139,6 +139,10 @@ export async function saveWarehouseReceipt(formData: FormData) {
     revalidatePath(`/guias/${guiaId}`);
     revalidatePath("/guias/documents");
   }
+  if (pickup && (pickup.status === "cancelled" || pickup.status === "service_review")) {
+    await prisma.pickupRequest.update({ where: { id: pickup.id }, data: { status: "service_review" } });
+    revalidatePath("/guias/pickups");
+  }
   redirect(`/guias/warehouse/${receiptId}?saved=1`);
 }
 

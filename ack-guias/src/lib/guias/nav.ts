@@ -34,6 +34,7 @@ export const GUIAS_MENU: NavItem[] = [
   {
     label: "Accounting",
     links: [
+      { href: "/guias/awb-report", label: "AWB report", finance: true },
       { href: "/guias/commissions", label: "Commissions", finance: true },
       { href: "/guias/costs", label: "Costs", finance: true },
       { href: "/guias/invoices", label: "Invoices", finance: true },

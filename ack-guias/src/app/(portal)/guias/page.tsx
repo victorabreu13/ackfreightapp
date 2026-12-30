@@ -9,6 +9,7 @@ import { formatNyDate } from "@/lib/guias/documents-index";
 import { GuiaRowMenu } from "@/components/guia-row-menu";
 import { guiaOnList } from "@/lib/guias/guia-list";
 import { isPendingMigration, logMigrationError } from "@/lib/guias/migration-error";
+import { issuedWithoutInvoice, overdueUninvoiced } from "@/lib/guias/billing-rules";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
@@ -47,6 +48,7 @@ export default async function GuiasPage({
   }
   // Drafts and AWBs that have not flown yet. Documentos keeps every AWB, and accounting needs the flown ones to invoice.
   const guias = (accounting ? all : all.filter((guia) => guiaOnList(guia))).slice(0, 100);
+  const uninvoiced = all.filter((guia) => issuedWithoutInvoice({ status: guia.status, invoiceNumber: guia.invoiceNumber, qboDocNumber: guia.qboDocNumber }));
 
   return (
     <div className="space-y-6">
@@ -62,12 +64,24 @@ export default async function GuiasPage({
                 : "Draft an AWB from client instructions, issue a number from airline stock, and print the AWB, orders, letters, and labels."}
           </p>
         </div>
-        {canManageGuias(user) ? (
-          <Link href="/guias/new" className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground">
-            New AWB
+        <div className="flex flex-wrap gap-2">
+          <Link href="/guias/awb-report" className="rounded-md border border-border px-3 py-2 text-sm">
+            AWB report
           </Link>
-        ) : null}
+          {canManageGuias(user) ? (
+            <Link href="/guias/new" className="rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground">
+              New AWB
+            </Link>
+          ) : null}
+        </div>
       </div>
+      <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">
+        Issued without invoice: {uninvoiced.length}
+        {" · "}
+        <Link href="/guias/awb-report?status=uninvoiced&from=2020-01-01" className="underline-offset-2 hover:underline">
+          Open the AWB report
+        </Link>
+      </p>
       {notice ? <p className="rounded-md bg-secondary px-3 py-2 text-sm">{notice}</p> : null}
       {error ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">{error}</p> : null}
       {guias.length === 0 ? (
@@ -95,8 +109,9 @@ export default async function GuiasPage({
               {guias.map((guia) => {
                 const pieces = guia.lines.reduce((sum, line) => sum + (line.pieces ?? 0), 0);
                 const kg = guia.lines.reduce((sum, line) => sum + (line.chargeableWeight ?? 0), 0);
+                const overdue = issuedWithoutInvoice({ status: guia.status, invoiceNumber: guia.invoiceNumber, qboDocNumber: guia.qboDocNumber }) && overdueUninvoiced(guia.issuedAt, guia.createdAt);
                 return (
-                  <tr key={guia.id} className="border-b border-border last:border-0">
+                  <tr key={guia.id} className={`border-b border-border last:border-0 ${overdue ? "bg-[#fff1e4] text-stuck" : ""}`}>
                     <td className="whitespace-nowrap px-3 py-2">{formatNyDate(guia.createdAt)}</td>
                     <td className="px-3 py-2">
                       <Link href={`/guias/${guia.id}`} className="font-medium underline-offset-2 hover:underline">

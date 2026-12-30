@@ -6,8 +6,8 @@ import { Label } from "@/components/ui/label";
 import { canViewFinance } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { COST_MODES, MIN_SETTINGS } from "@/lib/guias/acct-costs";
-import { addProvider, addUld, deleteProvider, deleteUld, saveMinimums, saveProvider, saveUldCosts } from "@/server/acct-cost-actions";
+import { COST_MODES, FEE_SETTINGS, MIN_SETTINGS } from "@/lib/guias/acct-costs";
+import { addProvider, addUld, deleteProvider, deleteUld, saveFees, saveMinimums, saveProvider, saveUldCosts } from "@/server/acct-cost-actions";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
@@ -202,6 +202,24 @@ export default async function CostsPage({ searchParams }: { searchParams: Promis
             <div key={setting.key} className="space-y-1.5">
               <Label htmlFor={setting.key}>{setting.label}</Label>
               <Input id={setting.key} name={setting.key} inputMode="decimal" defaultValue={minimum(setting.key)} />
+            </div>
+          ))}
+        </div>
+      </form>
+
+      <form action={saveFees} className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="font-display text-2xl">Invoice fees</h2>
+            <p className="mt-1 text-sm text-muted-foreground">AES is added when a new issue has an ITN. The AWB fee is used when the client has none. The UN fee is added to a DG declaration. Shipments already made keep their amounts.</p>
+          </div>
+          <Button type="submit">Save fees</Button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {FEE_SETTINGS.map((setting) => (
+            <div key={setting.key} className="space-y-1.5">
+              <Label htmlFor={setting.key}>{setting.label}</Label>
+              <Input id={setting.key} name={setting.key} inputMode="decimal" defaultValue={minimum(setting.key) || String(setting.fallback)} />
             </div>
           ))}
         </div>

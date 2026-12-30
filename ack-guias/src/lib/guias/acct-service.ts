@@ -6,6 +6,7 @@ import { AMOUNT_KEYS, isManual, soldFromInvoiceLines } from "@/lib/guias/commiss
 import { awbDigits, pairDuplicates } from "@/lib/guias/acct-duplicates";
 import { pickupTruckerOf } from "@/lib/guias/files";
 import { ensureAcctClientByName, ensureAcctClientFor } from "@/lib/guias/acct-link";
+import { aesAmount, awbFeeAmount, unFeeAmount } from "@/lib/guias/billing-rules";
 import { normalizeBillToName } from "@/lib/guias/bill-to-name";
 
 /** The accounting row of an AWB: made when the AWB is issued, from its numbers, its client and its truckers. */
@@ -163,18 +164,29 @@ async function buildAcct(guiaId: string, date: Date) {
   if (transferRule?.mode === "manual") notes.push(`The transfer by ${transferProvider} is typed.`);
 
   const settings = Object.fromEntries((await prisma.acctSetting.findMany()).map((row) => [row.key, row.value]));
+  const dg = Boolean(guia.dgDeclarable);
+  const dgRate = dg && guia.dgSpotRate && guia.dgSpotRate > 0 ? guia.dgSpotRate : null;
+  if (dg && !dgRate) notes.push("This AWB is dangerous goods and has no confirmed DG or SPOT rate: the contract rate was not applied.");
+  const sellRate = dg ? dgRate : (rules.flatSellPerKg ?? lane?.sellRate ?? null);
+  const billedRules = dg ? { ...rules, flatSellPerKg: dgRate, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee) } : { ...rules, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee) };
   const lines = linesFor({
-    rules, gross, chw, cargoValue: 0,
-    lane: lane ? { cost: lane.buyRate, sell: lane.sellRate } : null,
+    rules: billedRules, gross, chw, cargoValue: 0,
+    lane: dg ? { cost: lane?.buyRate ?? null, sell: dgRate } : lane ? { cost: lane.buyRate, sell: lane.sellRate } : null,
     ulds, uldHandling,
     minimums: { pickup: settings.minPickupSold ?? 75, handling: settings.minHandlingSold ?? 75, transfer: settings.minTransferSold ?? 75 },
-    pickupCost: tiered(pickupRule, pcs), transferCost: tiered(transferRule, pcs), aes: 0,
+    pickupCost: tiered(pickupRule, pcs), transferCost: tiered(transferRule, pcs), aes: aesAmount(guia.aesItn, settings.aesFee ?? 35),
   });
+  const declarationFee = unFeeAmount(dg, guia.unFee, settings.unFee);
+  if (declarationFee > 0) {
+    lines.otherSold = declarationFee;
+    lines.otherCost = 0;
+  }
+  if (billedRules.awbFee <= 0) notes.push("The AWB fee is $0. Set it on the client or in Costs so every invoice carries the AWB charge.");
   return {
-    client, rules, lines, notes, pickupProvider, transferProvider,
+    client, rules: billedRules, lines, notes, pickupProvider, transferProvider,
     fields: {
       client: client?.name ?? (clientLabel.toUpperCase() || "NO CLIENT"), awb, airline, dest, uldText: uldText(ulds), pcs, gross, chw,
-      costRate: lane?.buyRate ?? null, sellRate: rules.flatSellPerKg ?? lane?.sellRate ?? null,
+      costRate: lane?.buyRate ?? null, sellRate,
     },
   };
 }

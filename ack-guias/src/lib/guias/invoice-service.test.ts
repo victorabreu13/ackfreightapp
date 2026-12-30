@@ -17,10 +17,15 @@ const state: { shipments: Row[]; invoices: Row[]; counter: Row | null; client: R
   acctShipment: { findUnique: async ({ where }: { where: Row }) => state.shipments.find((row) => row.guiaId === where.guiaId) ?? null },
   invoice: {
     findUnique: async ({ where }: { where: Row }) => state.invoices.find((row) => row.shipmentId === where.shipmentId) ?? null,
+    findFirst: async () => null,
     create: async ({ data }: { data: Row }) => {
       state.invoices.push(data);
       return data;
     },
+  },
+  invoiceAwb: {
+    findUnique: async () => null,
+    create: async ({ data }: { data: Row }) => data,
   },
   airWaybillDocument: { findUnique: async () => ({ departure: "MIAMI (MIA)", guiaClientId: "c1" }) },
   acctClient: { findUnique: async () => state.client },

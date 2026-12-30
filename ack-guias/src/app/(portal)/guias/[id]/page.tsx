@@ -154,6 +154,8 @@ export default async function GuiaDetailPage({
     invoiceAmount: document.invoiceAmount,
     qboInvoiceId: document.qboInvoiceId,
     qboDocNumber: document.qboDocNumber,
+    qboChargeableWeight: document.qboChargeableWeight,
+    airlineInvoiceTotal: document.airlineInvoiceTotal,
   };
   if (!canManageGuias(user)) {
     const uploadNotice = one(query, "upload") === "ok" ? "Files saved on the AWB." : one(query, "invoiced") ? "Invoice saved." : one(query, "qbo") ? "Invoice created in QuickBooks." : one(query, "rate") ? "Rate saved." : null;
@@ -266,6 +268,12 @@ export default async function GuiaDetailPage({
       {one(query, "assigned") ? <p className="text-sm text-muted-foreground">AWB assigned. The draft and the labels already print with that number.</p> : null}
       {one(query, "released") ? <p className="text-sm text-muted-foreground">AWB returned to stock.</p> : null}
       {one(query, "issued") ? <p className="text-sm text-muted-foreground">Issued. The PDF download does not depend on Drive.</p> : null}
+      {document.chwChangedAfterInvoice ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">El peso cambió después de facturar. Revisar factura.</p> : null}
+      {document.qboChargeableWeight != null && Math.abs((document.lines.reduce((sum, line) => sum + (line.chargeableWeight ?? 0), 0) - document.qboChargeableWeight)) >= 0.05 ? (
+        <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">
+          Chargeable weight in the app ({document.lines.reduce((sum, line) => sum + (line.chargeableWeight ?? 0), 0)}) differs from QuickBooks ({document.qboChargeableWeight}).
+        </p>
+      ) : null}
       {clientSetup ? (
         <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">
           The client {clientSetup.name} is new: it was added to Clients &amp; team and has to be configured there (how it is charged, its split of the profit and its invoice data) before its invoices and commissions are right.
@@ -474,6 +482,9 @@ export default async function GuiaDetailPage({
         carrierOptions={carrierOptions}
         carrierId={document.carrierId || ""}
         faceAgentKey={document.faceAgent || ""}
+        bookedBy={document.bookedBy || document.createdBy || ""}
+        dgSpotRate={document.dgSpotRate != null ? String(document.dgSpotRate) : ""}
+        unFee={document.unFee != null ? String(document.unFee) : ""}
       />
 
       {canManageGuias(user) ? (

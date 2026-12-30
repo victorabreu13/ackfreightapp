@@ -72,6 +72,12 @@ export async function saveAcctClient(formData: FormData) {
         insuranceSoldPct: amount(formData, "insuranceSoldPct") ?? 0,
         awbFee: amount(formData, "awbFee") ?? 0,
         flatSellPerKg: amount(formData, "flatSellPerKg"),
+        paymentTerms: text(formData.get("paymentTerms")) || null,
+        paymentTermsDays: (() => {
+          const days = Number(text(formData.get("paymentTermsDays")));
+          return Number.isFinite(days) && days > 0 ? Math.round(days) : null;
+        })(),
+        invoiceGrouping: /\bivi\b/i.test(found.name) ? "one" : text(formData.get("invoiceGrouping")) === "several" ? "several" : "one",
         billToName: text(formData.get("billToName")) || null,
         billToAddress: text(formData.get("billToAddress")) || null,
         billingEmails: emailsFrom(text(formData.get("billingEmails"))).join("\n") || null,
