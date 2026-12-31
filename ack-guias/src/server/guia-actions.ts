@@ -12,7 +12,7 @@ import { prisma } from "@/lib/db";
 import { assignAwbToGuia } from "@/lib/guias/assign-awb";
 import { issueDateText, printMoment } from "@/lib/awb/issue-date";
 import { resolveCarrier } from "@/lib/guias/carriers";
-import { blank, documentData, guiaValuesOf, lineData } from "@/lib/guias/guia-data";
+import { blank, documentData, guiaValuesOf, lineData, numberOrNull } from "@/lib/guias/guia-data";
 import { diffGuiaValues, manualEdits, MANUAL_FIELDS } from "@/lib/guias/guia-manual";
 import { loadCompany } from "@/lib/guias/company";
 import { guiaAwbFolder, publishRenderedPdf, saveDocumentLog } from "@/lib/guias/document-log";
@@ -29,7 +29,8 @@ import { createInvoiceForGuia } from "@/lib/guias/invoice-service";
 import { newDriveSession } from "@/lib/guias/drive";
 import { aircraftFrom, driveKinds } from "@/lib/guias/guia-pack";
 import { roundUpText } from "@/lib/guias/round-up";
-import { hasRate, NO_RATE_MESSAGE } from "@/lib/guias/issue-rules";
+import { issueReadyError } from "@/lib/guias/issue-rules";
+import { issuedWithoutInvoice } from "@/lib/guias/billing-rules";
 import { pickupNumberForGuia, pickupReferenceForGuia } from "@/lib/guias/pickup-number";
 import { parseOtherCharges, serializeOtherCharges } from "@/lib/guias/other-charges";
 
@@ -126,6 +127,9 @@ export async function saveNewGuia(formData: FormData) {
       serial: "",
       agentKey: agent.key,
       createdBy: user.email,
+      bookedBy: text(formData.get("bookedBy")) || user.name || user.email,
+      dgSpotRate: numberOrNull(text(formData.get("dgSpotRate"))),
+      unFee: numberOrNull(text(formData.get("unFee"))),
       // What was typed in the new AWB form is by hand, so a warehouse receipt later keeps it.
       piecesManual: values.pieces !== "",
       grossManual: values.grossKg !== "",
@@ -188,6 +192,9 @@ export async function saveGuia(formData: FormData) {
     data: {
       ...documentData(values, uniqueReview, snippetsFromForm(formData), billTo?.id ?? null),
       ...manualFlags,
+      bookedBy: text(formData.get("bookedBy")) || existing.bookedBy,
+      dgSpotRate: numberOrNull(text(formData.get("dgSpotRate"))),
+      unFee: numberOrNull(text(formData.get("unFee"))),
       aircraft: aircraftFrom(formData.get("aircraft")) || null,
       faceAgent: faceAgent(text(formData.get("faceAgent")))?.key ?? null,
       screened: text(formData.get("screened")) === "1" || text(formData.get("bup")) === "1",
@@ -204,6 +211,15 @@ export async function saveGuia(formData: FormData) {
     await prisma.guiaChangeLog.createMany({
       data: changes.map((change) => ({ guiaId: id, field: change.field, oldValue: change.oldValue || null, newValue: change.newValue || null, source: "manual", changedBy: user.email })),
     });
+  }
+  const chwChanged = changes.some((change) => change.field === "chargeableKg");
+  const hasInvoice = !issuedWithoutInvoice({
+    status: existing.status === "issued" ? "issued" : "draft",
+    invoiceNumber: existing.invoiceNumber,
+    qboDocNumber: existing.qboDocNumber,
+  }) || Boolean(existing.invoicedAt);
+  if (existing.status === "issued" && chwChanged && (hasInvoice || existing.invoiceNumber || existing.qboDocNumber)) {
+    await prisma.airWaybillDocument.update({ where: { id }, data: { chwChangedAfterInvoice: true } });
   }
   await rememberParties(billTo?.id ?? null, values);
   await applyCarrier(id, text(formData.get("carrierId")), existing.carrierId);
@@ -346,7 +362,15 @@ export async function issueGuia(formData: FormData) {
   const existing = await prisma.airWaybillDocument.findUnique({ where: { id }, include: { lines: { select: { rate: true } } } });
   if (!existing || existing.product !== "guia") redirect("/guias?error=Gu%C3%ADa%20not%20found");
   if (existing.agentKey !== "ack") redirect(`/guias/${id}?error=ACK%20TEAM%20LLC%20is%20the%20only%20issuer`);
-  if (!hasRate(existing.lines)) redirect(`/guias/${id}?error=${encodeURIComponent(NO_RATE_MESSAGE)}`);
+  const blocked = issueReadyError({
+    client: existing.guiaClientId ? (await prisma.guiaClient.findUnique({ where: { id: existing.guiaClientId }, select: { name: true } }))?.name || existing.clientLabel : existing.clientLabel,
+    bookedBy: existing.bookedBy || existing.createdBy,
+    dg: existing.dgDeclarable,
+    unNumbers: existing.unNumbers,
+    dgSpotRate: existing.dgSpotRate,
+    lines: existing.lines,
+  });
+  if (blocked) redirect(`/guias/${id}?error=${encodeURIComponent(blocked)}`);
   const agent = await prisma.issuingAgent.findUnique({ where: { key: "ack" } });
   if (!agent) redirect(`/guias/${id}?error=ACK%20TEAM%20LLC%20is%20the%20only%20issuer`);
   const assignedStock = existing.awb.trim() ? await prisma.awbStockNumber.findFirst({ where: { documentId: id, agentKey: "ack" } }) : null;
@@ -382,7 +406,7 @@ export async function issueGuia(formData: FormData) {
   }
   await prisma.airWaybillDocument.updateMany({
     where: { id, agentKey: agent.key, product: "guia" },
-    data: { guiaClientId: billTo?.id ?? null },
+    data: { guiaClientId: billTo?.id ?? null, issuedAt: existing.issuedAt ?? new Date(), bookedBy: existing.bookedBy || existing.createdBy || user.email },
   });
   // The accounting row of the AWB: its costs, its sell and the split of its profit. It never stops the issue.
   try {

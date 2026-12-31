@@ -5,6 +5,7 @@ import { loadCompany } from "@/lib/guias/company";
 import { renderGuiaPdf } from "@/lib/guias/files";
 import { renderInvoicePdf } from "@/lib/guias/invoice-pdf";
 import { dayFrom, dueDateFor, emailsFrom, invoiceLinesFor, totalOf, type InvoiceLineDraft } from "@/lib/guias/invoice-lines";
+import { invoiceGroupingOf } from "@/lib/guias/billing-rules";
 
 /** The invoice to the client of an AWB: a draft made when the AWB is issued, reviewed and sent by accounting. */
 
@@ -52,6 +53,8 @@ export async function createInvoiceForGuia(guiaId: string): Promise<{ created: b
   if (!shipment) return { created: false, note: "The AWB has no accounting row yet." };
   const already = await prisma.invoice.findUnique({ where: { shipmentId: shipment.id }, select: { number: true } });
   if (already) return { created: false, number: already.number };
+  const alreadyExtra = prisma.invoiceAwb ? await prisma.invoiceAwb.findUnique({ where: { shipmentId: shipment.id }, include: { invoice: { select: { number: true } } } }) : null;
+  if (alreadyExtra) return { created: false, number: alreadyExtra.invoice.number };
 
   const [guia, client, pickup] = await Promise.all([
     prisma.airWaybillDocument.findUnique({ where: { id: guiaId }, select: { departure: true, guiaClientId: true } }),
@@ -62,6 +65,33 @@ export async function createInvoiceForGuia(guiaId: string): Promise<{ created: b
   const pickupDescription = pickup ? [pickup.shipperName, pickup.shipperAddress].map((part) => (part ?? "").replace(/\s+/g, " ").trim()).filter(Boolean).join(", ") : "";
   const lines = invoiceLinesFor(shipment, { origin: destinationCode(guia?.departure) || "MIA", date, pickupDate: dayFrom(pickup?.pickupDate), pickupDescription });
   if (lines.length === 0) return { created: false, note: "Every charge of the shipment is $0, so there is nothing to invoice." };
+
+  const grouping = invoiceGroupingOf(shipment.client, client && "invoiceGrouping" in client ? String(client.invoiceGrouping ?? "one") : "one");
+  const termsDays = client && "paymentTermsDays" in client && typeof client.paymentTermsDays === "number" ? client.paymentTermsDays : DUE_DAYS;
+  const terms = client && "paymentTerms" in client && typeof client.paymentTerms === "string" && client.paymentTerms.trim() ? client.paymentTerms.trim() : TERMS;
+
+  if (grouping === "several") {
+    const open = await prisma.invoice.findFirst({
+      where: { client: shipment.client, status: "draft", sentAt: null },
+      orderBy: { createdAt: "desc" },
+      include: { lines: true },
+    });
+    if (open) {
+      const start = open.lines.length;
+      await prisma.invoice.update({
+        where: { id: open.id },
+        data: {
+          awb: [open.awb, shipment.awb].filter(Boolean).join(", "),
+          total: totalOf([...open.lines, ...lines]),
+          lines: { create: linesData(lines).map((line, index) => ({ ...line, sortOrder: start + index })) },
+        },
+      });
+      if (prisma.invoiceAwb) {
+        await prisma.invoiceAwb.create({ data: { invoiceId: open.id, guiaId, shipmentId: shipment.id, awb: shipment.awb } });
+      }
+      return { created: true, number: open.number };
+    }
+  }
 
   const invoiceDate = today();
   const number = await nextInvoiceNumber();
@@ -80,8 +110,8 @@ export async function createInvoiceForGuia(guiaId: string): Promise<{ created: b
       emails: client?.billingEmails?.trim() || null,
       awb: shipment.awb,
       invoiceDate: day(invoiceDate),
-      dueDate: day(dueDateFor(invoiceDate, DUE_DAYS)),
-      terms: TERMS,
+      dueDate: day(dueDateFor(invoiceDate, termsDays)),
+      terms,
       total: totalOf(lines),
       note: notes.length ? notes.join(" ") : null,
       lines: { create: linesData(lines) },

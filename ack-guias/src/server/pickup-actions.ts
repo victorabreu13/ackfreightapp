@@ -14,6 +14,7 @@ import { roundUpOrNull } from "@/lib/guias/round-up";
 import { pickupNumber } from "@/lib/guias/wr";
 import { planPickupSync, type PickupFields } from "@/lib/guias/pickup-sync";
 import { sendPickupToAckFreight } from "@/lib/guias/ack-freight-send";
+import { pickupNeedsBillingReview } from "@/lib/guias/billing-rules";
 
 function text(value: FormDataEntryValue | null): string {
   return String(value ?? "").trim();
@@ -283,4 +284,50 @@ export async function updatePickupRequest(formData: FormData) {
   const guiaNote = joinedLater ? " It was added to an AWB that already existed, so the AWB is not changed: its own pickup order prints the corrected data." : !guia ? "" : changed ? ` The pickup order of its AWB follows the correction (${changed} field${changed === 1 ? "" : "s"}).` : " The pickup order of its AWB did not need changes.";
   const keptNote = kept.length ? ` Not changed in the AWB, because it already had its own value: ${kept.join(", ")}.` : "";
   back(`Pickup ${number} updated.${guiaNote}${keptNote} The trip request already sent to ACK Freight is not updated by this.`);
+}
+
+async function refreshPickupBilling(id: string) {
+  const request = await prisma.pickupRequest.findUnique({ where: { id }, include: { receipts: { select: { id: true } } } });
+  if (!request) return;
+  const review = pickupNeedsBillingReview({
+    status: request.status === "service_review" ? "cancelled" : request.status,
+    receiptCount: request.receipts.length,
+    wfsReceiptRef: request.wfsReceiptRef,
+    driverInvoiceRef: request.driverInvoiceRef,
+  });
+  if (request.status === "cancelled" && review) {
+    await prisma.pickupRequest.update({ where: { id }, data: { status: "service_review" } });
+  }
+}
+
+/** Marks a pickup cancelled. If a warehouse receipt, a WFS receipt or a driver invoice exists, it is flagged for billing review. */
+export async function cancelPickupRequest(formData: FormData) {
+  await requireTeam();
+  const id = text(formData.get("id"));
+  const request = await prisma.pickupRequest.findUnique({ where: { id }, include: { receipts: { select: { id: true } } } });
+  if (!request) back("That pickup request was not found.", "error");
+  const wfsReceiptRef = text(formData.get("wfsReceiptRef")) || request.wfsReceiptRef;
+  const driverInvoiceRef = text(formData.get("driverInvoiceRef")) || request.driverInvoiceRef;
+  const review = pickupNeedsBillingReview({ status: "cancelled", receiptCount: request.receipts.length, wfsReceiptRef, driverInvoiceRef });
+  await prisma.pickupRequest.update({
+    where: { id },
+    data: { status: review ? "service_review" : "cancelled", cancelledAt: new Date(), wfsReceiptRef: wfsReceiptRef || null, driverInvoiceRef: driverInvoiceRef || null },
+  });
+  revalidatePath("/guias/pickups");
+  revalidatePath(`/guias/pickups/${id}`);
+  redirect(`/guias/pickups/${id}?notice=${encodeURIComponent(review ? "Servicio realizado - revisar facturación" : "Pickup cancelled.")}`);
+}
+
+export async function savePickupBillingRefs(formData: FormData) {
+  await requireTeam();
+  const id = text(formData.get("id"));
+  const request = await prisma.pickupRequest.findUnique({ where: { id } });
+  if (!request) back("That pickup request was not found.", "error");
+  await prisma.pickupRequest.update({
+    where: { id },
+    data: { wfsReceiptRef: text(formData.get("wfsReceiptRef")) || null, driverInvoiceRef: text(formData.get("driverInvoiceRef")) || null },
+  });
+  await refreshPickupBilling(id);
+  revalidatePath("/guias/pickups");
+  redirect(`/guias/pickups/${id}?notice=${encodeURIComponent("Billing references saved.")}`);
 }

@@ -235,6 +235,22 @@ export default async function AcctClientsPage({ searchParams }: { searchParams: 
                       <Label htmlFor={`billmail-${client.id}`}>Send invoices to (emails, one per line)</Label>
                       <Textarea id={`billmail-${client.id}`} name="billingEmails" rows={2} defaultValue={client.billingEmails ?? ""} />
                     </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`terms-${client.id}`}>Payment terms</Label>
+                      <Input id={`terms-${client.id}`} name="paymentTerms" defaultValue={client.paymentTerms ?? ""} placeholder="Due on receipt" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`days-${client.id}`}>Days until due</Label>
+                      <Input id={`days-${client.id}`} name="paymentTermsDays" inputMode="numeric" defaultValue={client.paymentTermsDays ?? ""} placeholder="10" />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`group-${client.id}`}>AWBs per invoice</Label>
+                      <select id={`group-${client.id}`} name="invoiceGrouping" defaultValue={/\bivi\b/i.test(client.name) ? "one" : client.invoiceGrouping} className={SELECT} disabled={/\bivi\b/i.test(client.name)}>
+                        <option value="one">One AWB per invoice</option>
+                        <option value="several">Several AWBs on one invoice</option>
+                      </select>
+                      {/\bivi\b/i.test(client.name) ? <input type="hidden" name="invoiceGrouping" value="one" /> : null}
+                    </div>
                   </div>
                   <p className="text-xs text-muted-foreground">Printed on the invoice and used to send it. A new invoice takes them when its AWB is issued.</p>
                 </fieldset>

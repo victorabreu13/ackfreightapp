@@ -110,3 +110,10 @@ export const MIN_SETTINGS = [
   { key: "minHandlingSold", label: "Minimum handling sold ($)" },
   { key: "minTransferSold", label: "Minimum transfer sold ($)" },
 ] as const;
+
+/** Charges added on new issues. Existing shipments keep the amounts they already have. */
+export const FEE_SETTINGS = [
+  { key: "aesFee", label: "AES fee when the AWB has an ITN ($)", fallback: 35 },
+  { key: "defaultAwbFee", label: "Default AWB fee ($)", fallback: 50 },
+  { key: "unFee", label: "UN fee per DG declaration ($)", fallback: 100 },
+] as const;

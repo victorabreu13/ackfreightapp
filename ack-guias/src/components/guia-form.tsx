@@ -71,6 +71,9 @@ export function GuiaForm({
   carrierOptions = [],
   carrierId = "",
   faceAgentKey = "",
+  bookedBy = "",
+  dgSpotRate = "",
+  unFee = "",
 }: {
   mode: "new" | "edit";
   id?: string;
@@ -99,6 +102,9 @@ export function GuiaForm({
   carrierId?: string;
   /** The company in the Issuing Carrier's Agent box. Empty is ACK TEAM LLC. */
   faceAgentKey?: string;
+  bookedBy?: string;
+  dgSpotRate?: string;
+  unFee?: string;
 }) {
   const [carrier, setCarrier] = useState(carrierId);
   const [agent, setAgent] = useState(faceAgentKey);
@@ -304,10 +310,15 @@ export function GuiaForm({
             </Fragment>
           );
         })}
+        <div className="space-y-1.5">
+          <Label htmlFor="bookedBy">Booked by</Label>
+          <Input id="bookedBy" name="bookedBy" defaultValue={bookedBy} placeholder="Who made the booking" />
+          <p className="text-xs text-muted-foreground">Required to issue the AWB. A client marked Por confirmar cannot be issued.</p>
+        </div>
         <div className="space-y-3 rounded-md border border-border p-3 md:col-span-2">
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" name="dg" value="1" checked={draft.dg === "1"} onChange={(event) => update("dg", event.target.checked ? "1" : "")} />
-            Carries declarable dangerous goods (DG)
+            DG / Dangerous goods
           </label>
           {draft.dg === "1" ? (
             <div className="space-y-1.5">
@@ -316,6 +327,17 @@ export function GuiaForm({
               <p className="text-xs text-muted-foreground">
                 Prints in Handling Information: Dangerous Goods as per associated DGD. The DGD comes from the shipper. Several UN numbers can go in the same field.
               </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dgSpotRate">Confirmed DG or SPOT rate ($ per kg)</Label>
+                  <Input id="dgSpotRate" name="dgSpotRate" inputMode="decimal" defaultValue={dgSpotRate} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="unFee">UN fee ($)</Label>
+                  <Input id="unFee" name="unFee" inputMode="decimal" defaultValue={unFee} placeholder="Uses the company default" />
+                </div>
+              </div>
+              <p className="text-xs text-muted-foreground">A DG shipment does not take the contract rate. The confirmed DG or SPOT rate is required to issue it, and the UN fee is added to the invoice.</p>
               <label className="flex items-center gap-2 pt-1 text-sm font-medium">
                 <input type="checkbox" name="cao" value="1" checked={draft.cao === "1"} onChange={(event) => update("cao", event.target.checked ? "1" : "")} />
                 Cargo Aircraft Only (CAO)

@@ -12,6 +12,7 @@ import { PICKUP_LIST_LIMIT, pickupFiltersFrom, pickupHref, pickupOrderBy, pickup
 import { matchesDays } from "@/lib/guias/wr-list";
 import { loadOpenAwbs } from "@/lib/guias/open-awbs";
 import { deletePickupRequest } from "@/server/pickup-actions";
+import { pickupStatusLabel } from "@/lib/guias/billing-rules";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
@@ -123,13 +124,14 @@ export default async function PickupsPage({ searchParams }: { searchParams: Prom
               <th className="px-3 py-2">Pickup</th>
               <th className="px-3 py-2">{sortHeader("AWB", "awb")}</th>
               <th className="px-3 py-2">Warehouse</th>
+              <th className="px-3 py-2">Status</th>
               <th className="px-3 py-2" />
             </tr>
           </thead>
           <tbody>
             {requests.length === 0 ? (
               <tr>
-                <td colSpan={10} className="px-3 py-6 text-muted-foreground">
+                <td colSpan={11} className="px-3 py-6 text-muted-foreground">
                   {filtered ? "No pickup request matches those filters." : "There are no pickup requests yet."}
                 </td>
               </tr>
@@ -180,6 +182,9 @@ export default async function PickupsPage({ searchParams }: { searchParams: Prom
                     ) : (
                       "—"
                     )}
+                  </td>
+                  <td className={`px-3 py-2 ${pickupStatusLabel({ status: request.status, receiptCount: request.receipts.length, wfsReceiptRef: request.wfsReceiptRef, driverInvoiceRef: request.driverInvoiceRef }).startsWith("Servicio") ? "text-stuck" : ""}`}>
+                    {pickupStatusLabel({ status: request.status, receiptCount: request.receipts.length, wfsReceiptRef: request.wfsReceiptRef, driverInvoiceRef: request.driverInvoiceRef })}
                   </td>
                   <td className="px-3 py-2 text-right">
                     <Link href={`/guias/pickups/${request.id}`} className="mr-3 text-xs underline-offset-2 hover:underline">

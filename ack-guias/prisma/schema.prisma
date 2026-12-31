@@ -223,6 +223,20 @@ model AirWaybillDocument {
   qboDocNumber     String?
   qboRealmId       String?
   qboClaimedAt     DateTime?
+  /// When the AWB moved from draft to issued. Null on AWBs issued before this field existed.
+  issuedAt         DateTime?
+  /// Who made the booking. Required on a new issue; older AWBs may be empty.
+  bookedBy         String?
+  /// Confirmed DG or SPOT rate per chargeable kilo. Used instead of the contract rate when the AWB is DG.
+  dgSpotRate       Float?
+  /// UN fee charged for the dangerous-goods declaration. Empty uses the company default.
+  unFee            Float?
+  /// Chargeable kilos billed in QuickBooks, typed or imported. Compared with the AWB chargeable weight.
+  qboChargeableWeight Float?
+  /// The chargeable weight changed after the AWB already had an invoice.
+  chwChangedAfterInvoice Boolean @default(false)
+  /// Airline invoice total for this AWB, typed or imported when the rate table is not the airline bill.
+  airlineInvoiceTotal Float?
   lines            AwbGoodsLine[]
   warehouseReceipts WarehouseReceipt[]
   pickupRequests   PickupRequest[]
@@ -338,6 +352,12 @@ model AcctClient {
   insuranceSoldPct Float             @default(0.5)
   awbFee           Float             @default(0)
   flatSellPerKg    Float?
+  /// Payment terms printed on new invoices, like "Net 10". Empty keeps the company default.
+  paymentTerms     String?
+  /// Days until a new invoice is due. Empty keeps the company default of 10.
+  paymentTermsDays Int?
+  /// "one": one AWB per invoice. "several": new AWBs of this client join an open draft invoice.
+  invoiceGrouping  String            @default("one")
   pickupProvider   String?
   transferProvider String?
   /// Who the invoice is billed to: the name and address printed on it, and the emails it is sent to (one per line or comma).
@@ -407,6 +427,8 @@ model AcctShipment {
   costTotal       Float       @default(0)
   invoiced        Float       @default(0)
   profit          Float       @default(0)
+  /// Airline invoice total typed or imported for this shipment. Empty uses airCost.
+  airlineInvoiceTotal Float?
   note            String?     @db.Text
   source          String?
   manualFields    String?     @db.Text
@@ -734,6 +756,13 @@ model PickupRequest {
   notes          String?             @db.Text
   /// An AWB typed only to print on the pickup order. It is not taken from the stock and does not change the AWB.
   referenceAwb   String?
+  /// open, cancelled, or service_review. Existing pickups stay open.
+  status         String              @default("open")
+  cancelledAt    DateTime?
+  /// WFS receipt number or note, typed when the warehouse receipt is not in this app.
+  wfsReceiptRef  String?
+  /// Driver invoice number or note, typed when the driver billed a cancelled pickup.
+  driverInvoiceRef String?
   guiaId         String?
   guia           AirWaybillDocument? @relation(fields: [guiaId], references: [id], onDelete: SetNull)
   receipts       WarehouseReceipt[]
@@ -851,9 +880,23 @@ model Invoice {
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt
   lines         InvoiceLine[]
+  extraAwbs     InvoiceAwb[]
 
   @@index([guiaClientId, status])
   @@index([status, invoiceDate])
+  @@index([client, status])
+}
+
+/// Extra AWBs on an invoice when a client is billed several AWBs together. The first AWB stays on Invoice.shipmentId.
+model InvoiceAwb {
+  id         String  @id @default(cuid())
+  invoiceId  String
+  invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  guiaId     String  @unique
+  shipmentId String  @unique
+  awb        String
+
+  @@index([invoiceId])
 }
 
 model InvoiceLine {

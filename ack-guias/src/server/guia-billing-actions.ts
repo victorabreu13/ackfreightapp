@@ -63,6 +63,23 @@ export async function saveAgreedRate(formData: FormData) {
   back(id, undefined, "rate");
 }
 
+export async function saveQboWeight(formData: FormData) {
+  const id = text(formData.get("id"));
+  const { user, guia } = await guiaForBilling(id);
+  if (!canInvoiceGuia(user, guia.agentKey)) back(id, "You cannot change the QuickBooks weight.");
+  const raw = text(formData.get("qboChargeableWeight")).replace(/,/g, "");
+  const weight = raw === "" ? null : Number(raw);
+  if (weight != null && (!Number.isFinite(weight) || weight < 0)) back(id, "Type the chargeable kilos billed in QuickBooks.");
+  const airlineRaw = text(formData.get("airlineInvoiceTotal")).replace(/,/g, "");
+  const airline = airlineRaw === "" ? null : Number(airlineRaw);
+  if (airline != null && (!Number.isFinite(airline) || airline < 0)) back(id, "Type the airline invoice total.");
+  await prisma.airWaybillDocument.update({
+    where: { id: guia.id },
+    data: { qboChargeableWeight: weight, airlineInvoiceTotal: airline },
+  });
+  back(id, undefined, "saved");
+}
+
 export async function markGuiaInvoiced(formData: FormData) {
   const id = text(formData.get("id"));
   const { user, guia } = await guiaForBilling(id);

@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { companyTitle } from "@/lib/guias/qbo";
-import { createQboInvoice, markGuiaInvoiced } from "@/server/guia-billing-actions";
+import { createQboInvoice, markGuiaInvoiced, saveQboWeight } from "@/server/guia-billing-actions";
 
 function money(value: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
@@ -32,6 +32,8 @@ export function GuiaBilling({
   invoiceAmount,
   qboInvoiceId,
   qboDocNumber,
+  qboChargeableWeight = null,
+  airlineInvoiceTotal = null,
 }: {
   guiaId: string;
   agentKey: string;
@@ -50,6 +52,8 @@ export function GuiaBilling({
   invoiceAmount: number | null;
   qboInvoiceId: string | null;
   qboDocNumber: string | null;
+  qboChargeableWeight?: number | null;
+  airlineInvoiceTotal?: number | null;
 }) {
   const company = companyTitle(agentKey);
   const estimate = agreedRatePerKg != null && chargeableKg > 0 ? Math.round((chargeableKg * agreedRatePerKg + Number.EPSILON) * 100) / 100 : null;
@@ -117,6 +121,24 @@ export function GuiaBilling({
           <div className="flex items-end">
             <Button type="submit" variant="outline" className="w-full">
               Mark as invoiced
+            </Button>
+          </div>
+        </form>
+      ) : null}
+      {canInvoice && issued ? (
+        <form action={saveQboWeight} className="grid gap-3 sm:grid-cols-3">
+          <input type="hidden" name="id" value={guiaId} />
+          <div className="space-y-1">
+            <Label htmlFor={`qbw-${guiaId}`}>QuickBooks chargeable kg</Label>
+            <Input id={`qbw-${guiaId}`} name="qboChargeableWeight" inputMode="decimal" defaultValue={qboChargeableWeight ?? ""} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`air-${guiaId}`}>Airline invoice total ($)</Label>
+            <Input id={`air-${guiaId}`} name="airlineInvoiceTotal" inputMode="decimal" defaultValue={airlineInvoiceTotal ?? ""} />
+          </div>
+          <div className="flex items-end">
+            <Button type="submit" variant="outline" className="w-full">
+              Save QuickBooks and airline amounts
             </Button>
           </div>
         </form>

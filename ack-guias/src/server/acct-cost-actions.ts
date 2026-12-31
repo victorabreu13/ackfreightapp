@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { canViewFinance } from "@/lib/access";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { costModeFrom, MIN_SETTINGS } from "@/lib/guias/acct-costs";
+import { costModeFrom, FEE_SETTINGS, MIN_SETTINGS } from "@/lib/guias/acct-costs";
 import { parseRate } from "@/lib/guias/airline-rates";
 
 function text(value: FormDataEntryValue | null): string {
@@ -139,4 +139,17 @@ export async function saveMinimums(formData: FormData) {
   await prisma.$transaction(updates.map((row) => prisma.acctSetting.upsert({ where: { key: row.key }, update: { value: row.value }, create: { key: row.key, value: row.value } })));
   revalidatePath("/guias/costs");
   back("Minimums saved.");
+}
+
+export async function saveFees(formData: FormData) {
+  await requireFinance();
+  const updates: Array<{ key: string; value: number }> = [];
+  for (const setting of FEE_SETTINGS) {
+    const parsed = parseRate(text(formData.get(setting.key)));
+    if (!parsed.ok) back("A fee is not a valid amount. Nothing was saved.", "error");
+    updates.push({ key: setting.key, value: parsed.value ?? setting.fallback });
+  }
+  await prisma.$transaction(updates.map((row) => prisma.acctSetting.upsert({ where: { key: row.key }, update: { value: row.value }, create: { key: row.key, value: row.value } })));
+  revalidatePath("/guias/costs");
+  back("Fees saved.");
 }
