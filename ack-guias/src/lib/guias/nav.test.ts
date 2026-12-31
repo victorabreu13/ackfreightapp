@@ -32,16 +32,16 @@ test("each role sees only its own links, and an empty group is left out", () => 
     "AWB Status",
     "Operations: Booking requests | Houses | Pickup requests | Warehouse receipts",
     "Clients: Clients & team | Directory",
-    "Accounting: AWB report | Commissions | Costs | Invoices | Rates | Reports | Shipments",
+    "Accounting: AWB report | Commissions | Costs | Invoices | Rates | Reports | Resumen de comisiones | Shipments",
     "Resources: AWB stock | Carriers | Custom Labels | Drivers | Labels DG | Templates",
     "Settings: Company | Users",
   ]);
   assert.deepEqual(labels("OPERATIONS"), ["AWB", "Documents", "AWB Status", "Operations: Booking requests | Houses | Pickup requests | Warehouse receipts", "Clients: Directory", "Resources: AWB stock | Carriers | Custom Labels | Drivers | Labels DG | Templates"]);
-  assert.deepEqual(labels("ACCOUNTING"), ["AWB", "Documents", "AWB Status", "Clients: Clients & team", "Accounting: AWB report | Commissions | Costs | Invoices | Rates | Reports | Shipments", "Resources: Templates"]);
+  assert.deepEqual(labels("ACCOUNTING"), ["AWB", "Documents", "AWB Status", "Clients: Clients & team", "Accounting: AWB report | Commissions | Costs | Invoices | Rates | Reports | Resumen de comisiones | Shipments", "Resources: Templates"]);
   assert.deepEqual(labels("VIEWER"), ["AWB", "Documents", "AWB Status", "Resources: Templates"]);
 });
 
 test("the flat list still has every page of the menu", () => {
-  assert.equal(GUIAS_NAV.length, 24);
+  assert.equal(GUIAS_NAV.length, 25);
   assert.ok(GUIAS_NAV.some((link) => link.href === "/guias/users"));
 });

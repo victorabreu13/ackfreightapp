@@ -429,6 +429,13 @@ model AcctShipment {
   profit          Float       @default(0)
   /// Airline invoice total typed or imported for this shipment. Empty uses airCost.
   airlineInvoiceTotal Float?
+  /// An open claim with the airline. The commissions summary flags the guía until the claim is closed.
+  airlineClaimOpen Boolean    @default(false)
+  airlineClaimNote String?    @db.Text
+  /// Real pickup cost from the trip or the driver, typed when the trucking app has not sent it. Empty means the summary looks for the trip and, if none, flags the cost as pending.
+  tripPickupCost  Float?
+  /// Real transfer cost from the trip or the carrier, typed when the trucking app has not sent it.
+  tripTransferCost Float?
   note            String?     @db.Text
   source          String?
   manualFields    String?     @db.Text
@@ -450,9 +457,66 @@ model AcctSplit {
   pct        Float
   paid       Boolean      @default(false)
   paidDate   DateTime?    @db.Date
+  /// Check or transfer number of the payment that closed this commission.
+  paidRef    String?
+  payoutId   String?
+  payout     CommissionPayout? @relation(fields: [payoutId], references: [id], onDelete: SetNull)
 
   @@index([shipmentId])
   @@index([payee])
+  @@index([payoutId])
+}
+
+/// A payment received from a client, and the invoices it covered. The commissions summary groups guías by these payments.
+model ClientPayment {
+  id         String   @id @default(cuid())
+  paidOn     DateTime @db.Date
+  client     String
+  amount     Float
+  /// Check, transfer or QuickBooks payment reference.
+  reference  String?
+  /// Invoice numbers this payment covered, separated by commas.
+  invoices   String
+  note       String?  @db.Text
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  @@index([paidOn])
+  @@index([client])
+}
+
+/// One closing of commissions: the date and the check or transfer that paid them. The lines keep the audit of each split.
+model CommissionPayout {
+  id         String   @id @default(cuid())
+  paidOn     DateTime @db.Date
+  /// Check or transfer number.
+  reference  String
+  /// check or transfer
+  method     String
+  preparedBy String
+  note       String?  @db.Text
+  createdAt  DateTime @default(now())
+  splits     AcctSplit[]
+  lines      CommissionPayoutLine[]
+
+  @@index([paidOn])
+}
+
+/// What was paid on one commission when a payout closed it, kept even if the split is edited later.
+model CommissionPayoutLine {
+  id         String           @id @default(cuid())
+  payoutId   String
+  payout     CommissionPayout @relation(fields: [payoutId], references: [id], onDelete: Cascade)
+  splitId    String
+  shipmentId String
+  awb        String
+  payee      String
+  pct        Float
+  profit     Float
+  amount     Float
+
+  @@index([payoutId])
+  @@index([splitId])
 }
 
 /// Who changed a field of a guía, when, from what to what: by hand, by a warehouse receipt, or by a reset to the receipt.
