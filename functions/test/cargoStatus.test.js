@@ -67,3 +67,72 @@ test("the push names the AWB and the route", () => {
   assert.equal(readyForPickupText(trip, ["369-11019116", "369-11019127"]), "AWBs 369-11019116, 369-11019127 are ready for pick up (MIA → BOG).");
   assert.equal(readyForPickupText({}, ["1"]), "AWB 1 is ready for pick up.");
 });
+
+const { cargoFollowPatch, effectiveCargoStatus, followStatusForAwb } = require("../cargoStatus");
+
+test("pickup and delivery move the AWB off Ready for pick up", () => {
+  const readyTrip = {
+    status: "in_progress",
+    cargoStatus: ready("36911019116"),
+    awbLines: [{ awbNumber: "369-11019116", status: "picked_up" }],
+  };
+  assert.equal(followStatusForAwb(readyTrip, "369-11019116"), "picked_up");
+  assert.equal(effectiveCargoStatus(readyTrip, "369-11019116"), "picked_up");
+  assert.equal(cargoFollowPatch(readyTrip, 9)["36911019116"].status, "picked_up");
+
+  const done = {
+    status: "completed",
+    cargoStatus: ready("36911019116"),
+    awbLines: [{ awbNumber: "369-11019116", status: "completed" }],
+  };
+  assert.equal(effectiveCargoStatus(done, "369-11019116"), "delivered");
+  const patch = cargoFollowPatch(done, 11);
+  assert.equal(patch["36911019116"].status, "delivered");
+  assert.deepEqual(cargoFollowPatch({ ...done, cargoStatus: { ...done.cargoStatus, ...patch } }, 12), {});
+});
+
+test("a completed trip marks every AWB delivered, and a second backfill changes nothing", () => {
+  const stale = {
+    status: "completed",
+    cargoStatus: {
+      ...ready("36911019116", "36911019127"),
+    },
+    awbLines: [
+      { awbNumber: "369-11019116", status: "completed" },
+      { awbNumber: "369-11019127", status: "completed" },
+    ],
+  };
+  const patch = cargoFollowPatch(stale, 20);
+  assert.deepEqual(Object.keys(patch).sort(), ["36911019116", "36911019127"]);
+  assert.equal(patch["36911019116"].status, "delivered");
+  const updated = { ...stale, cargoStatus: { ...stale.cargoStatus, ...patch } };
+  assert.deepEqual(cargoFollowPatch(updated, 21), {});
+});
+
+test("airline status stays until pickup, and cannot be set after the freight is picked up", () => {
+  const waiting = {
+    customerId: "c1",
+    status: "assigned",
+    cargoStatus: ready("36911019116"),
+    awbLines: [{ awbNumber: "369-11019116", status: "accepted" }],
+  };
+  assert.equal(followStatusForAwb(waiting, "369-11019116"), null);
+  assert.equal(effectiveCargoStatus(waiting, "369-11019116"), "ready_for_pickup");
+  assert.equal(planCargoStatus(waiting, "admin", "a", "369-11019116", "arrived").ok, true);
+  assert.deepEqual(cargoFollowPatch(waiting, 3), {});
+
+  const picked = { ...waiting, status: "in_progress", awbLines: [{ awbNumber: "369-11019116", status: "picked_up" }] };
+  assert.equal(planCargoStatus(picked, "admin", "a", "369-11019116", "ready_for_pickup").ok, false);
+  assert.equal(planCargoStatus(picked, "admin", "a", "369-11019116", "delivered").ok, false);
+});
+
+test("a cancelled trip keeps its airline status", () => {
+  const cancelled = {
+    status: "cancelled",
+    cargoStatus: ready("36911019116"),
+    awbLines: [{ awbNumber: "369-11019116", status: "completed" }],
+  };
+  assert.equal(followStatusForAwb(cancelled, "369-11019116"), null);
+  assert.deepEqual(cargoFollowPatch(cancelled, 4), {});
+  assert.equal(effectiveCargoStatus(cancelled, "369-11019116"), "ready_for_pickup");
+});

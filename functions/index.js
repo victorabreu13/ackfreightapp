@@ -46,7 +46,8 @@ const { bulkRequestDoc, cleanBulkRequest } = require("./bulkRequest");
 const AnthropicSdk = require("@anthropic-ai/sdk");
 const awbExtract = require("./awbExtract");
 const { cleanDetailChanges, planReopen, planTripLogFollow, planUpdateAwbDetails } = require("./awbDetails");
-const { planCargoStatus, readyForPickupNotices, readyForPickupText } = require("./cargoStatus");
+const { planCargoStatus, readyForPickupNotices, readyForPickupText, cargoFollowPatch } = require("./cargoStatus");
+const { QB_LIMIT_BYTES, groupDocuments, normalizeSlots, packPdfParts, partFileName } = require("./pdfPack");
 const { cleanAgreement, offerForDriver, publicOffer } = require("./driverPay");
 const { estimateRoute, haversineMiles } = require("./routeEstimate");
 const {
@@ -875,6 +876,42 @@ async function notifyCustomerProgress(db, req, title, body) {
 function awbList(lines) {
   return (lines || []).map((line) => line.awbNumber).filter(Boolean).join(", ");
 }
+
+// When a driver picks freight up, or a trip is completed, the AWB's cargo chip
+// leaves "Ready for pick up". The write is skipped when the map already matches,
+// so the update this causes does not loop.
+exports.onTripRequestCargoFollow = onDocumentUpdated({ document: "tripRequests/{requestId}" }, async (event) => {
+  const after = event.data?.after?.data();
+  if (!after) return;
+  const patch = cargoFollowPatch(after);
+  const keys = Object.keys(patch);
+  if (keys.length === 0) return;
+  const update = {};
+  for (const key of keys) update[`cargoStatus.${key}`] = patch[key];
+  await admin.firestore().collection("tripRequests").doc(event.params.requestId).update(update);
+});
+
+// Rewrites cargo status on trips the driver already picked up or delivered.
+// Safe to run more than once. The same patch is what the live trigger writes.
+exports.backfillCargoStatuses = onCall({ invoker: "public", timeoutSeconds: 300 }, async (request) => {
+  if (!request.auth) throw new HttpsError("unauthenticated", "Must be signed in.");
+  await requireAdmin(request.auth.uid);
+  const db = admin.firestore();
+  const snap = await db.collection("tripRequests").get();
+  let updated = 0;
+  let scanned = 0;
+  for (const doc of snap.docs) {
+    scanned += 1;
+    const patch = cargoFollowPatch(doc.data());
+    const keys = Object.keys(patch);
+    if (keys.length === 0) continue;
+    const update = {};
+    for (const key of keys) update[`cargoStatus.${key}`] = patch[key];
+    await doc.ref.update(update);
+    updated += 1;
+  }
+  return { scanned, updated };
+});
 
 // Customer mail and push when a driver starts, picks up, or delivers.
 // Delivery also still emails admins, matching the previous completed notice.
@@ -2236,6 +2273,138 @@ exports.mergeRequestDocuments = onCall(
   }
 );
 
+function canReadRequestDocs(caller, data, uid) {
+  return caller?.role === "admin" || data.customerId === uid || (data.assignedDriverIds || []).includes(uid);
+}
+
+async function loadDownloadRequests(db, { requestIds, quickbooksInvoiceId, quickbooksInvoiceNumber }, caller, uid) {
+  const ids = Array.isArray(requestIds) ? requestIds.filter((id) => typeof id === "string" && id) : [];
+  if (ids.length === 0 && (quickbooksInvoiceId || quickbooksInvoiceNumber)) {
+    if (caller?.role !== "admin") throw new HttpsError("permission-denied", "Only dispatch can download an invoice's documents.");
+    const number = String(quickbooksInvoiceNumber || "").trim();
+    const invoiceId = String(quickbooksInvoiceId || "").trim();
+    if (!number && !invoiceId) throw new HttpsError("invalid-argument", "Enter the invoice.");
+    let snap = number
+      ? await db.collection("tripRequests").where("quickbooksInvoiceNumber", "==", number).get()
+      : await db.collection("tripRequests").where("quickbooksInvoiceId", "==", invoiceId).get();
+    if (snap.empty && number && invoiceId) {
+      snap = await db.collection("tripRequests").where("quickbooksInvoiceId", "==", invoiceId).get();
+    }
+    const rows = snap.docs.map((doc) => ({ id: doc.id, data: doc.data() }));
+    rows.sort((a, b) => String(a.data.tripDate || "").localeCompare(String(b.data.tripDate || "")) || (a.data.submittedAt || 0) - (b.data.submittedAt || 0));
+    if (rows.length === 0) throw new HttpsError("not-found", "No trip is tied to that invoice.");
+    return rows;
+  }
+  if (ids.length === 0) throw new HttpsError("invalid-argument", "Pick at least one trip.");
+  if (ids.length > 40) throw new HttpsError("invalid-argument", "Select at most 40 trips at a time.");
+  const rows = [];
+  for (const id of ids) {
+    const snap = await db.collection("tripRequests").doc(id).get();
+    if (!snap.exists) throw new HttpsError("not-found", "Trip request not found.");
+    const data = snap.data();
+    if (!canReadRequestDocs(caller, data, uid)) {
+      throw new HttpsError("permission-denied", "You can't download this request's documents.");
+    }
+    rows.push({ id, data });
+  }
+  return rows;
+}
+
+// One PDF of the chosen trips' documents, in trip order, with each AWB's files
+// together. Over 20 MB it is compressed, then split into parts under that limit.
+exports.downloadMergedTripDocuments = onCall(
+  { invoker: "public", memory: "1GiB", timeoutSeconds: 180 },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Must be signed in.");
+    const { requestIds, slots, itemsByRequest, quickbooksInvoiceId, quickbooksInvoiceNumber } = request.data || {};
+    const db = admin.firestore();
+    const caller = (await db.collection("users").doc(request.auth.uid).get()).data() || {};
+    const rows = await loadDownloadRequests(
+      db,
+      { requestIds, quickbooksInvoiceId, quickbooksInvoiceNumber },
+      caller,
+      request.auth.uid
+    );
+    const wanted = normalizeSlots(slots);
+    const docs = [];
+    for (const row of rows) {
+      const items = itemsByRequest && Array.isArray(itemsByRequest[row.id]) ? itemsByRequest[row.id] : null;
+      for (const doc of documentsForRequest(row.data, row.id, items)) {
+        if (!wanted.includes(doc.slot)) continue;
+        docs.push({
+          ...doc,
+          requestId: row.id,
+          groupKey: doc.slot === "fee" ? `${row.id}:fee:${doc.awbIndex}` : `${row.id}:${doc.awbIndex}`,
+        });
+      }
+    }
+    if (docs.length === 0) throw new HttpsError("failed-precondition", "There are no documents to download.");
+    if (docs.length > 200) throw new HttpsError("invalid-argument", "Select at most 200 documents at a time.");
+
+    const bucket = admin.storage().bucket(docs[0].bucket);
+    for (const doc of docs) {
+      const [buffer] = await bucket.file(doc.path).download();
+      doc.bytes = buffer;
+    }
+    const packed = await packPdfParts(groupDocuments(docs), { limit: QB_LIMIT_BYTES });
+    if (packed.pages === 0) {
+      throw new HttpsError(
+        "failed-precondition",
+        "None of these files can go into the PDF (only PDF, JPG and PNG). Use Download for the originals."
+      );
+    }
+
+    const folder =
+      rows.length === 1
+        ? `tripRequestDocs/${rows[0].data.customerId}/${rows[0].id}/zips/`
+        : `tripDocumentPacks/${request.auth.uid}/`;
+    const label = safeName(
+      rows.length === 1 ? rows[0].data.customerName || rows[0].data.awbLines?.[0]?.awbNumber || "documents" : "trips"
+    );
+    const stamp = Date.now();
+    let bytes;
+    let fileName;
+    let contentType;
+    if (packed.parts.length === 1) {
+      bytes = packed.parts[0];
+      fileName = partFileName(label, 0, 1);
+      contentType = "application/pdf";
+    } else {
+      const zip = new JSZip();
+      packed.parts.forEach((part, index) => zip.file(partFileName(label, index, packed.parts.length), part));
+      bytes = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+      fileName = `${label}-partes.zip`;
+      contentType = "application/zip";
+    }
+
+    const token = crypto.randomUUID();
+    const path = folder + stamp + "-" + fileName;
+    await bucket.file(path).save(bytes, {
+      metadata: {
+        contentType,
+        contentDisposition: `attachment; filename="${fileName}"`,
+        metadata: { firebaseStorageDownloadTokens: token },
+      },
+    });
+    const url =
+      "https://firebasestorage.googleapis.com/v0/b/" +
+      bucket.name +
+      "/o/" +
+      encodeURIComponent(path) +
+      "?alt=media&token=" +
+      token;
+    return {
+      url,
+      fileName,
+      parts: packed.parts.length,
+      pages: packed.pages,
+      compressed: packed.compressed,
+      skipped: packed.skipped.map((doc) => `${doc.awbNumber}: ${doc.label} (${doc.name})`),
+      documents: docs.length,
+    };
+  }
+);
+
 // Admin corrects a submitted trip request's date, pick up time, From or To. The
 // customer is emailed (and notified on their phone) with what changed, and the
 // edit is kept on the request.
@@ -3172,6 +3341,7 @@ exports.sendQuickBooksInvoice = onCall(
     await reqRef.update({
       status: "invoiced",
       quickbooksInvoiceId: invoiceId,
+      quickbooksInvoiceNumber: invoiceNumber || null,
       invoicedAt: Date.now(),
       updatedAt: Date.now(),
     });

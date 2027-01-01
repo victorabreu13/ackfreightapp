@@ -275,13 +275,15 @@ export interface CounterSend {
 }
 
 // Where an AWB's cargo is, set by dispatch or the customer (the server writes it).
-export type CargoStatus = "departed" | "in_route" | "arrived" | "ready_for_pickup";
+export type CargoStatus = "departed" | "in_route" | "arrived" | "ready_for_pickup" | "picked_up" | "delivered";
 
 export const CARGO_STATUS_LABELS: Record<CargoStatus, string> = {
   departed: "Departed",
   in_route: "In route",
   arrived: "Arrived",
   ready_for_pickup: "Ready for pick up",
+  picked_up: "Picked up",
+  delivered: "Delivered",
 };
 
 export interface CargoStatusEntry {
@@ -312,6 +314,7 @@ export interface TripRequest {
   status: TripRequestStatus;
   tripLogId?: string; // set once completed, links to the created Trip
   quickbooksInvoiceId?: string; // set once invoiced via QuickBooks
+  quickbooksInvoiceNumber?: string | null; // QuickBooks DocNumber, saved on invoices created from now on
   invoicedAt?: number;
   // Live location per driver, while they have at least one AWB line on this
   // request in progress. Keyed by driver uid — a request can have more than

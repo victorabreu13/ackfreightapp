@@ -491,6 +491,46 @@ const mergeRequestDocumentsFn = httpsCallable<
   { url: string; pages: number; skipped: number; documents: number }
 >(functions, "mergeRequestDocuments");
 
+export type DocSlot = "awb" | "loa" | "do" | "fee";
+
+const downloadMergedTripDocumentsFn = httpsCallable<
+  {
+    requestIds?: string[];
+    slots?: DocSlot[];
+    itemsByRequest?: Record<string, { awbIndex: number; slot: DocSlot }[]>;
+    quickbooksInvoiceId?: string;
+    quickbooksInvoiceNumber?: string;
+  },
+  {
+    url: string;
+    fileName: string;
+    parts: number;
+    pages: number;
+    compressed: boolean;
+    skipped: string[];
+    documents: number;
+  }
+>(functions, "downloadMergedTripDocuments");
+
+/** One PDF of one or more trips. Over 20 MB the server compresses or splits it. */
+export async function downloadMergedTripDocuments(input: {
+  requestIds?: string[];
+  slots?: DocSlot[];
+  itemsByRequest?: Record<string, { awbIndex: number; slot: DocSlot }[]>;
+  quickbooksInvoiceId?: string;
+  quickbooksInvoiceNumber?: string;
+}): Promise<{
+  url: string;
+  fileName: string;
+  parts: number;
+  pages: number;
+  compressed: boolean;
+  skipped: string[];
+  documents: number;
+}> {
+  return callWithFreshToken(downloadMergedTripDocumentsFn, input);
+}
+
 // Admin-only: all (or the picked) documents merged into one PDF, ready to print.
 export async function mergeRequestDocuments(
   requestId: string,
