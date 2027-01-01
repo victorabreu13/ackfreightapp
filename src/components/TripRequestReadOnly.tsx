@@ -2,6 +2,7 @@ import * as DocumentPicker from "expo-document-picker";
 import React, { useState } from "react";
 import { ActivityIndicator, Linking, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import CargoStatusPicker from "./CargoStatusPicker";
+import MergedPdfModal from "./MergedPdfModal";
 import SendToCounterModal from "./SendToCounterModal";
 import { mergeRequestDocuments, updateAwbDocument, zipRequestDocuments } from "../services/tripRequests";
 import { uploadTripRequestFile } from "../services/storage";
@@ -47,6 +48,7 @@ export default function TripRequestReadOnly({
   const [zipping, setZipping] = useState(false);
   const [counterKeys, setCounterKeys] = useState<string[] | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(false);
 
   // Every document on the AWBs this viewer can see, keyed by "<index in request>-<slot>".
   const visibleLines = onlyDriverId
@@ -144,6 +146,10 @@ export default function TripRequestReadOnly({
     },
     { label: `Download selected (${picked.size})`, disabled: noneSelected, run: () => downloadDocs([...picked]) },
     { label: `Download all (${allDocKeys.length})`, run: () => downloadDocs(allDocKeys) },
+    {
+      label: "Descargar en un solo PDF",
+      run: () => setPdfOpen(true),
+    },
     { label: `Print selected (${picked.size})`, disabled: noneSelected, run: () => printDocs([...picked]) },
     { label: `Print all (${allDocKeys.length})`, run: () => printDocs(allDocKeys) },
     ...(canSend
@@ -188,6 +194,21 @@ export default function TripRequestReadOnly({
       <LiveTrackingSection request={request} />
 
       {canSend && <SendToCounterModal request={request} keys={counterKeys} onClose={() => setCounterKeys(null)} />}
+      <MergedPdfModal
+        visible={pdfOpen}
+        requestIds={[request.id]}
+        itemsByRequest={
+          picked.size > 0
+            ? {
+                [request.id]: [...picked].map((key) => {
+                  const [index, slot] = key.split("-");
+                  return { awbIndex: Number(index), slot: slot as "awb" | "loa" | "do" | "fee" };
+                }),
+              }
+            : undefined
+        }
+        onClose={() => setPdfOpen(false)}
+      />
       <Text style={styles.sectionTitle}>AWBs</Text>
       {allDocKeys.length > 0 && (
         <View style={styles.downloadBar}>

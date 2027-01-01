@@ -6,6 +6,7 @@ import { useDispatchData } from "../hooks/useDispatchData";
 import { formatQuote } from "../utils/quote";
 import { pendingInvoiceRequests } from "../utils/dispatchBoard";
 import { confirmMarkInvoiced } from "../utils/invoiceActions";
+import MergedPdfModal from "../components/MergedPdfModal";
 
 // Delivered trips that haven't been invoiced yet. "Mark invoiced" on a row
 // marks it here (with a confirm); QuickBooks invoicing stays on the trip screen.
@@ -13,6 +14,8 @@ export default function ToInvoiceScreen({ navigation }: any) {
   const { requests } = useDispatchData();
   const rows = useMemo(() => pendingInvoiceRequests(requests), [requests]);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pdfOpen, setPdfOpen] = useState(false);
 
   return (
     <AdminShell
@@ -22,6 +25,16 @@ export default function ToInvoiceScreen({ navigation }: any) {
       subtitle={`${rows.length} delivered trip${rows.length === 1 ? "" : "s"} not invoiced yet`}
     >
       <View style={dispatchStyles.section}>
+        <TouchableOpacity
+          style={[styles.pdfButton, selectedIds.length === 0 && { opacity: 0.45 }]}
+          disabled={selectedIds.length === 0}
+          onPress={() => setPdfOpen(true)}
+        >
+          <Text style={styles.pdfButtonText}>
+            Descargar en un solo PDF{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+          </Text>
+        </TouchableOpacity>
+        <MergedPdfModal visible={pdfOpen} requestIds={selectedIds} onClose={() => setPdfOpen(false)} />
         <View style={[styles.row, styles.head]}>
           <Text style={[styles.c, styles.h]}>Date</Text>
           <Text style={[styles.c2, styles.h]}>Client</Text>
@@ -35,6 +48,14 @@ export default function ToInvoiceScreen({ navigation }: any) {
           const cargo = cargoSummary(r);
           return (
             <View key={r.id} style={styles.row}>
+              <TouchableOpacity
+                onPress={() =>
+                  setSelectedIds((prev) => (prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id]))
+                }
+                accessibilityLabel={`Select trip ${r.customerName} ${r.tripDate}`}
+              >
+                <Text style={styles.selectMark}>{selectedIds.includes(r.id) ? "☑" : "☐"}</Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={styles.open}
                 onPress={() => navigation.navigate("DispatchDetail", { request: r })}
@@ -81,4 +102,7 @@ const styles = StyleSheet.create({
   action: { width: 130 },
   markBtn: { backgroundColor: "#0f766e", borderRadius: 8, paddingVertical: 7, alignItems: "center" },
   markText: { color: "#fff", fontWeight: "800", fontSize: 12.5 },
+  pdfButton: { alignSelf: "flex-start", backgroundColor: "#1d4ed8", borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12, marginBottom: 10 },
+  pdfButtonText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  selectMark: { fontSize: 20, color: "#1d4ed8", marginRight: 4 },
 });

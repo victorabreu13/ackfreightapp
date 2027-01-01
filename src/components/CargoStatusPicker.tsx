@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, StyleSheet, Text, TouchableOpacity, View } fr
 import { setCargoStatus } from "../services/tripRequests";
 import { CARGO_STATUS_LABELS, CargoStatus, CargoStatusEntry, TripRequest } from "../types";
 import { notify } from "../utils/alert";
+import { AIRLINE_CARGO_STATUSES, effectiveCargoStatus, followStatusForAwb } from "../utils/cargoFollow";
 import { awbKey } from "../utils/duplicateAwb";
 
 const COLORS: Record<CargoStatus, { bg: string; text: string }> = {
@@ -10,12 +11,13 @@ const COLORS: Record<CargoStatus, { bg: string; text: string }> = {
   in_route: { bg: "#fef3c7", text: "#92400e" },
   arrived: { bg: "#ede9fe", text: "#6d28d9" },
   ready_for_pickup: { bg: "#dcfce7", text: "#166534" },
+  picked_up: { bg: "#dbeafe", text: "#1d4ed8" },
+  delivered: { bg: "#dcfce7", text: "#166534" },
 };
 
-const OPTIONS = Object.keys(CARGO_STATUS_LABELS) as CargoStatus[];
-
 // The cargo status next to an AWB. With `editable` it opens a list to change it;
-// otherwise it only shows what was set (nothing when there is none).
+// otherwise it only shows what was set (nothing when there is none). After the
+// driver picks the freight up, the chip follows the trip and is no longer edited.
 export default function CargoStatusPicker({
   request,
   awbNumber,
@@ -25,20 +27,23 @@ export default function CargoStatusPicker({
   awbNumber: string;
   editable?: boolean;
 }) {
+  const follow = followStatusForAwb(request, awbNumber);
+  const shown = effectiveCargoStatus(request, awbNumber);
   const saved = request.cargoStatus?.[awbKey(awbNumber)] ?? null;
   // What was just saved here, for screens that don't listen for live changes.
   const [mine, setMine] = useState<CargoStatusEntry | null | undefined>(undefined);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  useEffect(() => setMine(undefined), [saved?.status, saved?.updatedAt]);
-  const entry = mine === undefined ? saved : mine;
+  useEffect(() => setMine(undefined), [saved?.status, saved?.updatedAt, follow]);
+  const status = follow ?? (mine === undefined ? shown : mine?.status ?? null);
+  const canEdit = !!editable && !follow;
 
-  const choose = async (status: CargoStatus | "") => {
+  const choose = async (next: CargoStatus | "") => {
     setOpen(false);
-    if (status === (entry?.status ?? "")) return;
+    if (next === (status ?? "")) return;
     setSaving(true);
     try {
-      const result = await setCargoStatus(request.id, awbNumber, status);
+      const result = await setCargoStatus(request.id, awbNumber, next);
       setMine(result.value);
     } catch (e: any) {
       notify("Couldn't save the status", e?.message ?? "Something went wrong. Please try again.");
@@ -47,11 +52,11 @@ export default function CargoStatusPicker({
     }
   };
 
-  if (!editable && !entry) return null;
-  const color = entry ? COLORS[entry.status] : { bg: "#fff", text: "#475569" };
-  const label = entry ? CARGO_STATUS_LABELS[entry.status] : "Set status";
-  const when = entry
-    ? new Date(entry.updatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+  if (!canEdit && !status) return null;
+  const color = status ? COLORS[status] : { bg: "#fff", text: "#475569" };
+  const label = status ? CARGO_STATUS_LABELS[status] : "Set status";
+  const when = !follow && saved
+    ? new Date(saved.updatedAt).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
     : "";
 
   return (
@@ -60,14 +65,14 @@ export default function CargoStatusPicker({
         <ActivityIndicator size="small" color="#1d4ed8" />
       ) : (
         <TouchableOpacity
-          style={[styles.chip, { backgroundColor: color.bg }, !entry && styles.chipEmpty]}
-          disabled={!editable}
+          style={[styles.chip, { backgroundColor: color.bg }, !status && styles.chipEmpty]}
+          disabled={!canEdit}
           onPress={() => setOpen(true)}
           accessibilityLabel={`Cargo status of ${awbNumber}: ${label}`}
         >
           <Text style={[styles.chipText, { color: color.text }]}>
             {label}
-            {editable ? " ▾" : ""}
+            {canEdit ? " ▾" : ""}
           </Text>
         </TouchableOpacity>
       )}
@@ -77,15 +82,15 @@ export default function CargoStatusPicker({
         <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={() => setOpen(false)}>
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Status of {awbNumber}</Text>
-            {OPTIONS.map((s) => (
+            {AIRLINE_CARGO_STATUSES.map((s) => (
               <TouchableOpacity key={s} style={styles.option} onPress={() => choose(s)}>
                 <Text style={styles.optionText}>
-                  {entry?.status === s ? "✓ " : ""}
+                  {status === s ? "✓ " : ""}
                   {CARGO_STATUS_LABELS[s]}
                 </Text>
               </TouchableOpacity>
             ))}
-            {!!entry && (
+            {!!status && (
               <TouchableOpacity style={styles.option} onPress={() => choose("")}>
                 <Text style={styles.clearText}>Clear status</Text>
               </TouchableOpacity>

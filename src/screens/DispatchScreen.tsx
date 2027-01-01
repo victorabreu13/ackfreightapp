@@ -14,6 +14,7 @@ import {
 import AdminShell from "../components/AdminShell";
 import DateField from "../components/DateField";
 import { Btn, cargoSummary, StagePill, to12h } from "../components/DispatchUI";
+import MergedPdfModal from "../components/MergedPdfModal";
 import { subscribeToAllTripRequests } from "../services/tripRequests";
 import { TripRequest } from "../types";
 import { toLocalDateString } from "../utils/date";
@@ -45,6 +46,10 @@ export default function DispatchScreen({ navigation, route }: any) {
     route?.params?.customer ? String(route.params.customer).trim().toLowerCase() : null
   );
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [invoicePdf, setInvoicePdf] = useState<string | null>(null);
 
   useEffect(() => {
     const unsubscribe = subscribeToAllTripRequests(
@@ -156,6 +161,40 @@ export default function DispatchScreen({ navigation, route }: any) {
         />
       </View>
 
+      <View style={styles.pdfBar}>
+        <Text style={styles.pdfBarText}>
+          {selectedIds.length > 0 ? `${selectedIds.length} trip${selectedIds.length === 1 ? "" : "s"} selected` : "Select trips to download together"}
+        </Text>
+        <TouchableOpacity
+          style={[styles.pdfButton, selectedIds.length === 0 && styles.pdfButtonOff]}
+          disabled={selectedIds.length === 0}
+          onPress={() => setPdfOpen(true)}
+        >
+          <Text style={styles.pdfButtonText}>Descargar en un solo PDF</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.pdfBar}>
+        <TextInput
+          style={[styles.searchInput, { flex: 1, marginBottom: 0 }]}
+          placeholder="Kope invoice number"
+          value={invoiceNumber}
+          onChangeText={setInvoiceNumber}
+        />
+        <TouchableOpacity
+          style={[styles.pdfButton, !invoiceNumber.trim() && styles.pdfButtonOff]}
+          disabled={!invoiceNumber.trim()}
+          onPress={() => setInvoicePdf(invoiceNumber.trim())}
+        >
+          <Text style={styles.pdfButtonText}>Invoice PDF</Text>
+        </TouchableOpacity>
+      </View>
+      <MergedPdfModal visible={pdfOpen} requestIds={selectedIds} onClose={() => setPdfOpen(false)} />
+      <MergedPdfModal
+        visible={!!invoicePdf}
+        quickbooksInvoiceNumber={invoicePdf ?? undefined}
+        onClose={() => setInvoicePdf(null)}
+      />
+
       {!searchQuery.trim() && (
         <>
           <View style={styles.filterRow}>
@@ -233,9 +272,19 @@ export default function DispatchScreen({ navigation, route }: any) {
             const stage = tripStage(item);
             const cargo = cargoSummary(item);
             const missing = unassignedCount(item);
+            const checked = selectedIds.includes(item.id);
             return (
+              <View style={[styles.card, { borderLeftColor: stageInfo(stage).color }]}>
+                <TouchableOpacity
+                  onPress={() =>
+                    setSelectedIds((prev) => (prev.includes(item.id) ? prev.filter((id) => id !== item.id) : [...prev, item.id]))
+                  }
+                  accessibilityLabel={`Select trip ${item.customerName} ${item.tripDate}`}
+                >
+                  <Text style={styles.selectMark}>{checked ? "☑" : "☐"}</Text>
+                </TouchableOpacity>
               <TouchableOpacity
-                style={[styles.card, { borderLeftColor: stageInfo(stage).color }]}
+                style={{ flex: 1 }}
                 onPress={() =>
                   navigation.navigate("DispatchDetail", { request: item })
                 }
@@ -264,6 +313,7 @@ export default function DispatchScreen({ navigation, route }: any) {
                   </Text>
                 )}
               </TouchableOpacity>
+              </View>
             );
           }}
         />
@@ -391,6 +441,12 @@ const styles = StyleSheet.create({
   },
   filterButtonSecondaryText: { color: "#1d4ed8", fontWeight: "700", fontSize: 13 },
   empty: { textAlign: "center", color: "#888", marginTop: 40, paddingHorizontal: 40 },
+  pdfBar: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 },
+  pdfBarText: { flex: 1, color: "#475569", fontWeight: "600", fontSize: 13 },
+  pdfButton: { backgroundColor: "#1d4ed8", borderRadius: 8, paddingVertical: 8, paddingHorizontal: 12 },
+  pdfButtonOff: { opacity: 0.45 },
+  pdfButtonText: { color: "#fff", fontWeight: "800", fontSize: 13 },
+  selectMark: { fontSize: 22, color: "#1d4ed8", marginRight: 10, marginTop: 2 },
   card: {
     backgroundColor: "#fff",
     borderRadius: 10,
@@ -399,6 +455,8 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     padding: 12,
     marginVertical: 4,
+    flexDirection: "row",
+    alignItems: "flex-start",
   },
   cardHeader: {
     flexDirection: "row",

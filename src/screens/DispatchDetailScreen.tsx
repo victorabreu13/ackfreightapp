@@ -20,6 +20,7 @@ import AwbDriverPicker from "../components/AwbDriverPicker";
 import EditTripDetails from "../components/EditTripDetails";
 import TripRouteSection from "../components/TripRouteSection";
 import DispatchAwbPay from "../components/DispatchAwbPay";
+import MergedPdfModal from "../components/MergedPdfModal";
 import TripRequestReadOnly from "../components/TripRequestReadOnly";
 import { sendQuickBooksInvoice } from "../services/quickbooks";
 import { getUserProfile, setCustomerBillRate, subscribeToActiveDrivers } from "../services/users";
@@ -105,6 +106,7 @@ export default function DispatchDetailScreen({ route, navigation }: any) {
   const [editBillRate, setEditBillRate] = useState("");
   const [savingRate, setSavingRate] = useState(false);
   const [sendingInvoice, setSendingInvoice] = useState(false);
+  const [invoicePdfOpen, setInvoicePdfOpen] = useState(false);
 
   useEffect(() => {
     const unsubscribe = subscribeToActiveDrivers(
@@ -625,10 +627,21 @@ export default function DispatchDetailScreen({ route, navigation }: any) {
         )}
         {request.status === "invoiced" && (
           <Text style={styles.statusHint}>
-            ✅ Invoiced{request.quickbooksInvoiceId ? " via QuickBooks" : ""}
+            ✅ Invoiced{request.quickbooksInvoiceNumber ? ` #${request.quickbooksInvoiceNumber}` : request.quickbooksInvoiceId ? " via QuickBooks" : ""}
             {request.invoicedAt ? ` on ${toLocalDateString(new Date(request.invoicedAt))}` : ""}.
           </Text>
         )}
+        {(request.quickbooksInvoiceId || request.quickbooksInvoiceNumber) && (
+          <TouchableOpacity style={styles.statusButton} onPress={() => setInvoicePdfOpen(true)}>
+            <Text style={styles.statusButtonText}>Descargar en un solo PDF · this invoice</Text>
+          </TouchableOpacity>
+        )}
+        <MergedPdfModal
+          visible={invoicePdfOpen}
+          quickbooksInvoiceId={request.quickbooksInvoiceId}
+          quickbooksInvoiceNumber={request.quickbooksInvoiceNumber ?? undefined}
+          onClose={() => setInvoicePdfOpen(false)}
+        />
         {canUndoInvoiced(request) && (
           <TouchableOpacity
             style={styles.statusButton}
