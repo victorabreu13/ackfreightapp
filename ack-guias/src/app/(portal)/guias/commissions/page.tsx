@@ -67,6 +67,11 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
         <GuiaEyebrow />
         <h1 className="font-display text-4xl">Commissions</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">What each person is owed from the profit of the shipments, and what was already paid. The house share is not paid out.</p>
+        <p className="mt-2 text-sm">
+          <Link href="/guias/commissions/resumen" className="underline-offset-2 hover:underline">
+            Resumen de Comisiones
+          </Link>
+        </p>
       </div>
       {notice ? <p className="rounded-md bg-secondary px-3 py-2 text-sm">{notice}</p> : null}
       {error ? <p className="rounded-md bg-[#fff1e4] px-3 py-2 text-sm text-stuck">{error}</p> : null}

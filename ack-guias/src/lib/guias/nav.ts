@@ -40,6 +40,7 @@ export const GUIAS_MENU: NavItem[] = [
       { href: "/guias/invoices", label: "Invoices", finance: true },
       { href: "/guias/rates", label: "Rates", finance: true },
       { href: "/guias/reports", label: "Reports", finance: true },
+      { href: "/guias/commissions/resumen", label: "Resumen de comisiones", finance: true },
       { href: "/guias/accounting", label: "Shipments", finance: true },
     ],
   },
