@@ -101,6 +101,7 @@ model IssuingAgent {
   parties       GuiaParty[]
   agreedRates   ClientAgreedRate[]
   quickBooks    QuickBooksConnection?
+  routeRates    ClientRouteRate[]
 }
 
 model AirWaybillDocument {
@@ -346,6 +347,12 @@ model AcctClient {
   pickupPerKg      Float             @default(0.15)
   handlingPerKg    Float             @default(0.2)
   transferPerKg    Float             @default(0.15)
+  /// "per_kg" charges the rate times the weight, with the minimum. "flat" charges pickupFlat once.
+  pickupMode       String            @default("per_kg")
+  pickupFlat       Float             @default(0)
+  /// "per_kg" or "flat". A flat transfer charges transferFlat once.
+  transferMode     String            @default("per_kg")
+  transferFlat     Float             @default(0)
   /// "gross" or "chw": the weight the pickup, the handling and the transfer are charged on.
   chargeBasis      String            @default("chw")
   insuranceCostPct Float             @default(0.35)
@@ -368,6 +375,26 @@ model AcctClient {
   needsSetup       Boolean           @default(false)
   updatedAt        DateTime          @updatedAt
   splits           AcctClientSplit[]
+  routeRates       ClientRouteRate[]
+}
+
+/// The freight rate agreed with one client on one route, like Pacifiko MIA-GUA at $1.58 per chargeable kilo.
+/// A new shipment uses this before the flat sell rate, the agreed rate and the airline table.
+model ClientRouteRate {
+  id        String     @id @default(cuid())
+  clientId  String
+  client    AcctClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  /// Also kept on the issuing company so a rate cannot cross from ACK to another book.
+  agentKey  String     @default("ack")
+  agent     IssuingAgent @relation(fields: [agentKey], references: [key], onDelete: Cascade)
+  origin    String
+  dest      String
+  ratePerKg Float
+  updatedAt DateTime   @updatedAt
+  updatedBy String?
+
+  @@unique([clientId, origin, dest])
+  @@index([agentKey])
 }
 
 /// The share of the profit each person takes from the shipments of a client, unless a shipment says otherwise.
@@ -436,6 +463,12 @@ model AcctShipment {
   tripPickupCost  Float?
   /// Real transfer cost from the trip or the carrier, typed when the trucking app has not sent it.
   tripTransferCost Float?
+  /// Real BUP cost typed when ACK Armado has not given one. Empty and no sheet row means the BUP cost is pending.
+  bupCostManual   Float?
+  /// The QuickBooks invoice total imported or pulled for this shipment. Profit uses this when it is set.
+  qbInvoiceTotal  Float?
+  /// quickbooks, excel, or lines: where the invoice total came from.
+  qbInvoiceSource String?
   note            String?     @db.Text
   source          String?
   manualFields    String?     @db.Text
@@ -940,6 +973,10 @@ model Invoice {
   sentAt        DateTime?
   sentTo        String?       @db.Text
   total         Float         @default(0)
+  /// The QuickBooks invoice number, when this invoice was created in QuickBooks or imported from it.
+  qboDocNumber  String?
+  /// app, quickbooks or excel.
+  source        String        @default("app")
   note          String?       @db.Text
   createdAt     DateTime      @default(now())
   updatedAt     DateTime      @updatedAt

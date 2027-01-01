@@ -320,6 +320,12 @@ export async function markCommissions(formData: FormData) {
   const person = text(formData.get("person"));
   const back = (message: string, kind: "notice" | "error" = "notice"): never => redirect(`/guias/commissions?${person ? `person=${encodeURIComponent(person)}&` : ""}${kind}=${encodeURIComponent(message)}`);
   if (ids.length === 0) back("Choose at least one commission.", "error");
+  if (paid) {
+    const chosen = await prisma.acctSplit.findMany({ where: { id: { in: ids } }, include: { shipment: true } });
+    const { pendingCommissionShipments } = await import("@/lib/guias/commission-pending");
+    const pending = await pendingCommissionShipments(chosen.map((split) => split.shipment));
+    if (chosen.some((split) => pending.has(split.shipmentId))) back("Hay comisiones pendientes porque falta un costo real. No se marcan como pagadas.", "error");
+  }
   const result = await prisma.acctSplit.updateMany({ where: { id: { in: ids } }, data: { paid, paidDate: paid ? day(date) : null } });
   revalidatePath("/guias/commissions");
   revalidatePath("/guias/accounting");

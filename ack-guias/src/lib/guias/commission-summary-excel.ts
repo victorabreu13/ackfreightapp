@@ -60,14 +60,14 @@ export async function commissionSummaryWorkbook(input: { summary: CommissionSumm
       row.kope,
       row.insurance,
       row.other,
-      row.costTotal,
-      row.profit,
-      row.ack,
-      row.victor,
-      row.pamela,
-      row.andres,
-      row.justy,
-      row.flags.join(", "),
+      row.pendingCost ? "Pendiente" : row.costTotal,
+      row.profit ?? "Pendiente",
+      row.ack ?? "Pendiente",
+      row.victor ?? "Pendiente",
+      row.pamela ?? "Pendiente",
+      row.andres ?? "Pendiente",
+      row.justy ?? "Pendiente",
+      row.pendingCost ? `Pendiente: faltan ${row.missingCosts.join(", ")}` : row.flags.join(", "),
     ]);
     if (row.flags.length) line.eachCell((cell) => {
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF1E4" } };

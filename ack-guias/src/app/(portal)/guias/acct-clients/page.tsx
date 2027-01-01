@@ -172,12 +172,34 @@ export default async function AcctClientsPage({ searchParams }: { searchParams: 
                   <legend className="px-1 text-sm font-semibold">How it is charged</legend>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="space-y-1.5">
+                      <Label htmlFor={`pickupmode-${client.id}`}>Pickup</Label>
+                      <select id={`pickupmode-${client.id}`} name="pickupMode" defaultValue={client.pickupMode} className={SELECT}>
+                        <option value="per_kg">Por kg</option>
+                        <option value="flat">Fijo</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`pickupflat-${client.id}`}>Pickup fijo ($)</Label>
+                      <Input id={`pickupflat-${client.id}`} name="pickupFlat" inputMode="decimal" defaultValue={num(client.pickupFlat)} />
+                    </div>
+                    <div className="space-y-1.5">
                       <Label htmlFor={`pickup-${client.id}`}>Pickup ($ per kg)</Label>
                       <Input id={`pickup-${client.id}`} name="pickupPerKg" inputMode="decimal" defaultValue={num(client.pickupPerKg)} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`handling-${client.id}`}>Handling ($ per kg)</Label>
                       <Input id={`handling-${client.id}`} name="handlingPerKg" inputMode="decimal" defaultValue={num(client.handlingPerKg)} />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`transfermode-${client.id}`}>Transfer</Label>
+                      <select id={`transfermode-${client.id}`} name="transferMode" defaultValue={client.transferMode} className={SELECT}>
+                        <option value="per_kg">Por kg</option>
+                        <option value="flat">Fijo</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label htmlFor={`transferflat-${client.id}`}>Transfer fijo ($)</Label>
+                      <Input id={`transferflat-${client.id}`} name="transferFlat" inputMode="decimal" defaultValue={num(client.transferFlat)} />
                     </div>
                     <div className="space-y-1.5">
                       <Label htmlFor={`transfer-${client.id}`}>Transfer ($ per kg)</Label>

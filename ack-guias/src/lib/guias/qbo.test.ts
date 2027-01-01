@@ -75,6 +75,28 @@ test("the draft uses the agreed rate and never the AWB rate", () => {
   assert.equal(body.Line[0].Amount, 25);
 });
 
+test("QuickBooks receives every invoice line, and the total is the sum of those lines", () => {
+  const plan = planDraftInvoice(
+    guia({
+      lines: [
+        { product: "AIRFREIGHT", description: "MIA-GUA AWB 045-52890762", qty: 850, rate: 1.58, amount: 1343 },
+        { product: "PICKUP", description: "", qty: 1, rate: 75, amount: 75 },
+        { product: "HANDLING", description: "", qty: 475, rate: 0.2, amount: 95 },
+        { product: "AIRPORT TRANSFER", description: "", qty: 1, rate: 75, amount: 75 },
+        { product: "AWB", description: "", qty: 1, rate: 50, amount: 50 },
+      ],
+    }),
+  );
+  assert.equal(plan.ok, true);
+  if (!plan.ok) return;
+  assert.equal(plan.amount, 1638);
+  assert.equal(plan.lines.length, 5);
+  const body = draftInvoiceBody(plan, "55", "8");
+  assert.equal(body.Line.length, 5);
+  assert.equal(body.Line[2].Amount, 95);
+  assert.equal(body.Line[2].SalesItemLineDetail.Qty, 475);
+});
+
 test("QuickBooks credentials and the OAuth state stay on one company", () => {
   const env = {
     QBO_CLIENT_ID: "shared-id",

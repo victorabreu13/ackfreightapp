@@ -47,6 +47,11 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       <div>
         <GuiaEyebrow />
         <h1 className="font-display text-4xl">Invoices</h1>
+        <p className="mt-2 text-sm">
+          <Link href="/guias/invoices/import" className="underline-offset-2 hover:underline">
+            Importar Sales by Customer Detail
+          </Link>
+        </p>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
           Each AWB that is issued makes the invoice of its client as a draft, with the charges of its accounting row. Review it, correct what is needed and send it: the client gets it by email with the copy of the AWB and sees it in its portal.
         </p>

@@ -259,13 +259,13 @@ export default async function CommissionSummaryPage({ searchParams }: { searchPa
                     <td className="px-2 py-2 text-right">{usd(row.kope)}</td>
                     <td className="px-2 py-2 text-right">{usd(row.insurance)}</td>
                     <td className="px-2 py-2 text-right">{usd(row.other)}</td>
-                    <td className="px-2 py-2 text-right">{usd(row.costTotal)}</td>
-                    <td className="px-2 py-2 text-right">{usd(row.profit)}</td>
-                    <td className="px-2 py-2 text-right">{usd(row.ack)}</td>
-                    <td className="px-2 py-2 text-right">{usd(row.victor)}</td>
-                    <td className="px-2 py-2 text-right">{usd(row.pamela)}</td>
-                    <td className="px-2 py-2 text-right">{usd(row.andres)}</td>
-                    <td className="px-2 py-2 text-right">{usd(row.justy)}</td>
+                    <td className="px-2 py-2 text-right">{row.pendingCost ? "Pendiente" : usd(row.costTotal)}</td>
+                    <td className="px-2 py-2 text-right">{row.profit == null ? "Pendiente" : usd(row.profit)}</td>
+                    <td className="px-2 py-2 text-right">{row.ack == null ? "Pendiente" : usd(row.ack)}</td>
+                    <td className="px-2 py-2 text-right">{row.victor == null ? "Pendiente" : usd(row.victor)}</td>
+                    <td className="px-2 py-2 text-right">{row.pamela == null ? "Pendiente" : usd(row.pamela)}</td>
+                    <td className="px-2 py-2 text-right">{row.andres == null ? "Pendiente" : usd(row.andres)}</td>
+                    <td className="px-2 py-2 text-right">{row.justy == null ? "Pendiente" : usd(row.justy)}</td>
                   </tr>
                 ))
               )}
@@ -283,7 +283,7 @@ export default async function CommissionSummaryPage({ searchParams }: { searchPa
             {summary.flagged.map((row) => (
               <li key={row.shipmentId} className="rounded-lg border border-border bg-[#fff1e4] p-3 text-sm">
                 <p className="font-medium">
-                  {row.awb} · {row.client} · {row.flags.join(", ")}
+                  {row.awb} · {row.client} · {row.pendingCost ? `Pendiente: faltan ${row.missingCosts.join(", ")}` : row.flags.join(", ")}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <form action={setAirlineClaim} className="flex flex-wrap items-end gap-2">
@@ -298,8 +298,10 @@ export default async function CommissionSummaryPage({ searchParams }: { searchPa
                     <form action={saveTripCosts} className="flex flex-wrap items-end gap-2">
                       {hidden}
                       <input type="hidden" name="shipmentId" value={row.shipmentId} />
+                      <Input name="airlineInvoiceTotal" placeholder="Aerolínea" className="h-8 w-28" />
                       <Input name="tripPickupCost" placeholder="Pickup real" className="h-8 w-28" />
                       <Input name="tripTransferCost" placeholder="Transfer real" className="h-8 w-28" />
+                      <Input name="bupCostManual" placeholder="BUP" className="h-8 w-24" />
                       <Button type="submit" variant="outline" size="sm">
                         Guardar costos del viaje
                       </Button>

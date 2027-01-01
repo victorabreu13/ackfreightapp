@@ -3,6 +3,7 @@ import { commissionOf } from "@/lib/guias/acct-import";
 import { awbDigits } from "@/lib/guias/acct-duplicates";
 import { armadoAwbKey, type ArmadoShare } from "@/lib/guias/armado-uld";
 import { chwDiffers } from "@/lib/guias/billing-rules";
+import { profitFromInvoice } from "@/lib/guias/commission-profit";
 
 /** People the commissions summary always lists, in this order. */
 export const SUMMARY_PEOPLE = ["Victor", "Pamela", "Andres", "Justy"] as const;
@@ -49,6 +50,8 @@ export type SummarySource = {
   qboChargeableWeight: number | null;
   qboDocNumber: string | null;
   invoiceAmount: number | null;
+  qbInvoiceTotal: number | null;
+  bupCostManual: number | null;
   clientPaid: boolean;
   splits: SummarySplit[];
 };
@@ -72,14 +75,15 @@ export type SummaryDetailRow = {
   insurance: number;
   other: number;
   costTotal: number;
-  profit: number;
-  ack: number;
-  victor: number;
-  pamela: number;
-  andres: number;
-  justy: number;
+  profit: number | null;
+  ack: number | null;
+  victor: number | null;
+  pamela: number | null;
+  andres: number | null;
+  justy: number | null;
   flags: SummaryFlag[];
   pendingCost: boolean;
+  missingCosts: string[];
   splitIds: string[];
 };
 
@@ -253,17 +257,30 @@ export function detailFromSource(source: SummarySource, armado: ArmadoShare | un
   const pickupCost = source.pickupNeeded ? (realOrNull(source.tripPickupCost) ?? realOrNull(source.pickupCostManual)) : 0;
   const transferCost = source.transferNeeded ? (realOrNull(source.tripTransferCost) ?? realOrNull(source.transferCostManual)) : 0;
   const needsBup = source.bup || Boolean(source.uldText && source.uldText !== "Loose");
-  const bupCost = armado ? cents(armado.cost) : needsBup ? realOrNull(source.handlingCostManual) : 0;
-  const kope = source.kopeInCost ? cents(source.kopeHandling || 0.1 * source.chw) : 0;
+  const bupCost = armado ? cents(armado.cost) : needsBup ? (realOrNull(source.bupCostManual) ?? realOrNull(source.handlingCostManual)) : 0;
   const insurance = cents(source.insuranceCost);
   const other = cents(source.otherCost);
-  const missing = airlineCost == null || pickupCost == null || transferCost == null || bupCost == null;
-  const costTotal = cents((airlineCost ?? 0) + (pickupCost ?? 0) + (transferCost ?? 0) + (bupCost ?? 0) + kope + insurance + other);
-  const invoiced = cents(source.invoiced);
-  const profit = cents(invoiced - costTotal);
+  const invoiced = cents(source.qbInvoiceTotal ?? source.invoiceAmount ?? source.invoiced);
+  const settled = profitFromInvoice(invoiced, {
+    chw: source.chw,
+    airline: airlineCost,
+    pickupNeeded: source.pickupNeeded,
+    pickup: pickupCost,
+    transferNeeded: source.transferNeeded,
+    transfer: transferCost,
+    bupNeeded: needsBup,
+    bup: bupCost,
+    insurance,
+    other,
+    kopeInCost: source.kopeInCost,
+  });
+  const kope = settled.kope;
+  const missing = settled.pending;
+  const costTotal = settled.costTotal ?? 0;
+  const profit = settled.profit;
   const flags: SummaryFlag[] = [];
   if (missing) flags.push("costo faltante");
-  if (profit < 0) flags.push("profit negativo");
+  if (profit != null && profit < 0) flags.push("profit negativo");
   if (source.airlineClaimOpen) flags.push("reclamo abierto");
   const qbWeight = source.qboChargeableWeight;
   const qbAmount = source.invoiceAmount;
@@ -289,14 +306,15 @@ export function detailFromSource(source: SummarySource, armado: ArmadoShare | un
     other,
     costTotal,
     profit,
-    ack: houseShare(source.splits, profit),
-    victor: shareOf(source.splits, "Victor", profit),
-    pamela: shareOf(source.splits, "Pamela", profit),
-    andres: shareOf(source.splits, "Andres", profit),
-    justy: shareOf(source.splits, "Justy", profit),
+    ack: profit == null ? null : houseShare(source.splits, profit),
+    victor: profit == null ? null : shareOf(source.splits, "Victor", profit),
+    pamela: profit == null ? null : shareOf(source.splits, "Pamela", profit),
+    andres: profit == null ? null : shareOf(source.splits, "Andres", profit),
+    justy: profit == null ? null : shareOf(source.splits, "Justy", profit),
     flags,
     pendingCost: missing,
-    splitIds: source.splits.filter((split) => !split.house && !split.paid).map((split) => split.id),
+    missingCosts: settled.missing,
+    splitIds: missing ? [] : source.splits.filter((split) => !split.house && !split.paid).map((split) => split.id),
   };
 }
 
@@ -344,11 +362,11 @@ function sumPayment(date: string, client: string, amount: number, invoices: stri
     reference,
     derived,
     billed: cents(rows.reduce((sum, row) => sum + row.invoiced, 0)),
-    costs: cents(rows.reduce((sum, row) => sum + row.costTotal, 0)),
-    profit: cents(rows.reduce((sum, row) => sum + row.profit, 0)),
-    victor: cents(rows.reduce((sum, row) => sum + row.victor, 0)),
-    pamela: cents(rows.reduce((sum, row) => sum + row.pamela, 0)),
-    ack: cents(rows.reduce((sum, row) => sum + row.ack, 0)),
+    costs: cents(rows.filter((row) => !row.pendingCost).reduce((sum, row) => sum + row.costTotal, 0)),
+    profit: cents(rows.filter((row) => row.profit != null).reduce((sum, row) => sum + (row.profit ?? 0), 0)),
+    victor: cents(rows.filter((row) => row.victor != null).reduce((sum, row) => sum + (row.victor ?? 0), 0)),
+    pamela: cents(rows.filter((row) => row.pamela != null).reduce((sum, row) => sum + (row.pamela ?? 0), 0)),
+    ack: cents(rows.filter((row) => row.ack != null).reduce((sum, row) => sum + (row.ack ?? 0), 0)),
   };
 }
 
@@ -362,7 +380,7 @@ export function sellerRows(sources: SummarySource[], details: SummaryDetailRow[]
     for (const source of sources) {
       const detail = byId.get(source.shipmentId);
       const split = source.splits.find((item) => item.payee.toLowerCase() === name.toLowerCase() && !item.paid);
-      if (!detail || !split) continue;
+      if (!detail || !split || detail.pendingCost || detail.profit == null) continue;
       awbs += 1;
       profit = cents(profit + detail.profit);
       commission = cents(commission + commissionOf(detail.profit, split.pct));
@@ -383,14 +401,15 @@ export function buildCommissionSummary(input: {
   const rows = chosen
     .map((source) => detailFromSource(source, input.armado.get(armadoAwbKey(source.awb)) ?? input.armado.get(awbDigits(source.awb))))
     .sort((a, b) => a.date.localeCompare(b.date) || a.awb.localeCompare(b.awb));
+  const ready = rows.filter((row) => !row.pendingCost && row.profit != null);
   const cards = {
     awbs: rows.length,
-    invoiced: cents(rows.reduce((sum, row) => sum + row.invoiced, 0)),
-    costTotal: cents(rows.reduce((sum, row) => sum + row.costTotal, 0)),
-    profit: cents(rows.reduce((sum, row) => sum + row.profit, 0)),
-    victor: cents(rows.reduce((sum, row) => sum + row.victor, 0)),
-    pamela: cents(rows.reduce((sum, row) => sum + row.pamela, 0)),
-    ack: cents(rows.reduce((sum, row) => sum + row.ack, 0)),
+    invoiced: cents(ready.reduce((sum, row) => sum + row.invoiced, 0)),
+    costTotal: cents(ready.reduce((sum, row) => sum + row.costTotal, 0)),
+    profit: cents(ready.reduce((sum, row) => sum + (row.profit ?? 0), 0)),
+    victor: cents(ready.reduce((sum, row) => sum + (row.victor ?? 0), 0)),
+    pamela: cents(ready.reduce((sum, row) => sum + (row.pamela ?? 0), 0)),
+    ack: cents(ready.reduce((sum, row) => sum + (row.ack ?? 0), 0)),
     pendingCosts: rows.filter((row) => row.pendingCost).length,
   };
   return {

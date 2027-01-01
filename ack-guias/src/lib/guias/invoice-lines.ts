@@ -21,6 +21,9 @@ export type ShipmentForInvoice = {
   airSold: number;
   pickupSold: number;
   handlingSold: number;
+  /** Kilos the handling was charged on, when the line is kilos times a rate. */
+  handlingQty?: number | null;
+  handlingRate?: number | null;
   transferSold: number;
   insuranceSold: number;
   aes: number;
@@ -55,7 +58,18 @@ export function invoiceLinesFor(shipment: ShipmentForInvoice, context: InvoiceCo
     if (amount > 0) lines.push({ serviceDate, product, description, qty: 1, rate: cents(amount), amount: cents(amount) });
   };
   flat("PICKUP", shipment.pickupSold, context.pickupDescription ?? "", context.pickupDate || context.date);
-  flat("HANDLING", shipment.handlingSold, shipment.uldText ?? "");
+  if (shipment.handlingSold > 0) {
+    const qty = shipment.handlingQty && shipment.handlingQty > 0 ? shipment.handlingQty : 1;
+    const rate = shipment.handlingRate && shipment.handlingRate > 0 ? shipment.handlingRate : shipment.handlingSold;
+    lines.push({
+      serviceDate: context.date,
+      product: "HANDLING",
+      description: shipment.uldText ?? "",
+      qty,
+      rate: Math.round(rate * 10000) / 10000,
+      amount: cents(shipment.handlingSold),
+    });
+  }
   flat("AIRPORT TRANSFER", shipment.transferSold);
   if (shipment.airSold > 0) {
     const qty = shipment.chw > 0 ? shipment.chw : 1;

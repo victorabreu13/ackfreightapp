@@ -43,6 +43,8 @@ function source(over: Partial<SummarySource> = {}): SummarySource {
     qboChargeableWeight: 100,
     qboDocNumber: "3001",
     invoiceAmount: 500,
+    qbInvoiceTotal: null,
+    bupCostManual: null,
     clientPaid: true,
     splits: [
       { id: "ack", payee: "ACK", pct: 55, paid: false, house: true },
@@ -81,7 +83,32 @@ test("a missing real cost is flagged and the configuration cost is not used", ()
   assert.equal(row.bupCost, null);
   assert.ok(row.flags.includes("costo faltante"));
   assert.equal(row.pendingCost, true);
+  assert.equal(row.profit, null);
+  assert.equal(row.victor, null);
+  assert.deepEqual(row.missingCosts, ["aerolínea", "pickup", "transfer", "BUP"]);
   assert.equal(row.kope, 10);
+});
+
+test("a pending guía stays out of the commission totals", () => {
+  const filters = commissionSummaryFiltersFrom({ from: "2026-12-01", to: "2026-12-31" }, "2026-12-31");
+  const summary = buildCommissionSummary({
+    filters,
+    sources: [source(), source({ shipmentId: "s2", awb: "045-52890762", invoiceNo: "2588", airlineInvoiceTotal: null })],
+    armado: new Map([["04555453786", { awb: "04555453786", cost: 60, ulds: ["A"] }]]),
+    payments: [],
+  });
+  assert.equal(summary.cards.pendingCosts, 1);
+  assert.equal(summary.cards.profit, 155);
+  assert.equal(summary.rows.find((row) => row.awb === "045-52890762")?.profit, null);
+});
+
+test("profit uses the QuickBooks total, including every charge", () => {
+  const row = detailFromSource(source({ invoiced: 1275, qbInvoiceTotal: 1638, chw: 850, kopeHandling: 85 }), { awb: "04555453786", cost: 60, ulds: ["A"] });
+  assert.equal(row.invoiced, 1638);
+  assert.equal(row.kope, 85);
+  assert.equal(row.pendingCost, false);
+  // costs 200 + 40 + 30 + 60 + 85 + 5 = 420; profit 1218
+  assert.equal(row.profit, 1218);
 });
 
 test("profit uses the real costs, and Victor and Pamela take their share", () => {
@@ -100,7 +127,7 @@ test("negative profit, an open claim and a QuickBooks difference are flagged", (
     source({ invoiced: 100, airlineClaimOpen: true, qboChargeableWeight: 80, invoiceAmount: 90 }),
     { awb: "04555453786", cost: 60, ulds: [] },
   );
-  assert.ok(row.profit < 0);
+  assert.ok(row.profit != null && row.profit < 0);
   assert.ok(row.flags.includes("profit negativo"));
   assert.ok(row.flags.includes("reclamo abierto"));
   assert.ok(row.flags.includes("diferencia QuickBooks"));

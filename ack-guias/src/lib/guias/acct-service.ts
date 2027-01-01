@@ -167,11 +167,20 @@ async function buildAcct(guiaId: string, date: Date) {
   const dg = Boolean(guia.dgDeclarable);
   const dgRate = dg && guia.dgSpotRate && guia.dgSpotRate > 0 ? guia.dgSpotRate : null;
   if (dg && !dgRate) notes.push("This AWB is dangerous goods and has no confirmed DG or SPOT rate: the contract rate was not applied.");
-  const sellRate = dg ? dgRate : (rules.flatSellPerKg ?? lane?.sellRate ?? null);
-  const billedRules = dg ? { ...rules, flatSellPerKg: dgRate, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee ?? DEFAULT_AWB_FEE) } : { ...rules, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee ?? DEFAULT_AWB_FEE) };
+  const origin = destinationCode(guia.departure) || "MIA";
+  const route = client && prisma.clientRouteRate
+    ? await prisma.clientRouteRate.findUnique({ where: { clientId_origin_dest: { clientId: client.id, origin, dest } } })
+    : null;
+  const agreed = guia.guiaClientId
+    ? await prisma.clientAgreedRate.findUnique({ where: { agentKey_guiaClientId: { agentKey: guia.agentKey, guiaClientId: guia.guiaClientId } } }).catch(() => null)
+    : null;
+  const sellRate = dg ? dgRate : (route?.ratePerKg ?? rules.flatSellPerKg ?? agreed?.ratePerKg ?? lane?.sellRate ?? null);
+  const billedRules = dg
+    ? { ...rules, flatSellPerKg: dgRate, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee ?? DEFAULT_AWB_FEE) }
+    : { ...rules, flatSellPerKg: route?.ratePerKg ?? rules.flatSellPerKg ?? agreed?.ratePerKg ?? null, awbFee: awbFeeAmount(rules.awbFee, settings.defaultAwbFee ?? DEFAULT_AWB_FEE) };
   const lines = linesFor({
     rules: billedRules, gross, chw, cargoValue: 0,
-    lane: dg ? { cost: lane?.buyRate ?? null, sell: dgRate } : lane ? { cost: lane.buyRate, sell: lane.sellRate } : null,
+    lane: dg ? { cost: lane?.buyRate ?? null, sell: dgRate } : { cost: lane?.buyRate ?? null, sell: sellRate },
     ulds, uldHandling,
     minimums: { pickup: settings.minPickupSold ?? 75, handling: settings.minHandlingSold ?? 75, transfer: settings.minTransferSold ?? 75 },
     pickupCost: tiered(pickupRule, pcs), transferCost: tiered(transferRule, pcs), aes: aesAmount(guia.aesItn, settings.aesFee ?? AES_FEE),

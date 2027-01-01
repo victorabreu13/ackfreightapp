@@ -10,6 +10,7 @@ import { prisma } from "@/lib/db";
 import { dayText, tableLabel } from "@/lib/guias/acct-costs";
 import { formatRate, rateMargin } from "@/lib/guias/airline-rates";
 import { addAirlineRate, deleteAirlineRate, newRateTable, saveAirlineRates } from "@/server/airline-rate-actions";
+import { saveClientCharges, saveClientRouteRate } from "@/server/route-rate-actions";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
@@ -28,6 +29,7 @@ export default async function RatesPage({ searchParams }: { searchParams: Promis
   const current = tables.find((date) => dayText(date) === wanted) ?? tables[0] ?? null;
   const lanes = current ? await prisma.airlineRate.findMany({ where: { effectiveFrom: current }, orderBy: [{ sortOrder: "asc" }, { airline: "asc" }, { destination: "asc" }] }) : [];
   const from = current ? dayText(current) : "";
+  const clients = await prisma.acctClient.findMany({ orderBy: { name: "asc" }, include: { routeRates: { orderBy: [{ origin: "asc" }, { dest: "asc" }] } } });
 
   return (
     <div className="space-y-6">
@@ -35,7 +37,7 @@ export default async function RatesPage({ searchParams }: { searchParams: Promis
         <GuiaEyebrow />
         <h1 className="font-display text-4xl">Rates</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
-          What the airline charges ACK (cost) and what ACK charges (sell) per kilo, by airline and destination. A shipment uses the newest table that starts on or before its date. The airline goes by its short code: LATAM, AVI, AJT, SUNR (Sunrise Air Cargo).
+          Lo que la aerolínea le cobra a ACK y lo que ACK cobra, por kilo, aerolínea y destino. La tarifa del cliente y la ruta, y los cargos fijos, se usan al armar la factura nueva y se pueden editar después.
         </p>
       </div>
       {notice ? <p className="rounded-md bg-secondary px-3 py-2 text-sm">{notice}</p> : null}
@@ -142,6 +144,89 @@ export default async function RatesPage({ searchParams }: { searchParams: Promis
           </div>
         </form>
       ) : null}
+
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <h2 className="font-display text-2xl">Tarifas por cliente y ruta</h2>
+        <p className="text-sm text-muted-foreground">Ejemplo: Pacifiko MIA-GUA $1.58 por kilo cobrable. Una guía nueva toma esta tarifa antes que la tabla de la aerolínea.</p>
+        <ul className="space-y-1 text-sm">
+          {clients.flatMap((client) =>
+            client.routeRates.map((rate) => (
+              <li key={rate.id}>
+                {client.name} · {rate.origin}-{rate.dest} · ${rate.ratePerKg.toFixed(2)} / kg
+              </li>
+            )),
+          )}
+        </ul>
+        <form action={saveClientRouteRate} className="grid gap-3 md:grid-cols-5 md:items-end">
+          <label className="space-y-1 text-sm">
+            Cliente
+            <select name="clientId" required className="block h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
+              {clients.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="space-y-1 text-sm">
+            Origen
+            <Input name="origin" defaultValue="MIA" maxLength={3} required className="uppercase" />
+          </label>
+          <label className="space-y-1 text-sm">
+            Destino
+            <Input name="dest" placeholder="GUA" maxLength={3} required className="uppercase" />
+          </label>
+          <label className="space-y-1 text-sm">
+            USD / kg
+            <Input name="ratePerKg" inputMode="decimal" required />
+          </label>
+          <Button type="submit">Guardar tarifa</Button>
+        </form>
+      </section>
+
+      <section className="space-y-3 rounded-lg border border-border bg-card p-4">
+        <h2 className="font-display text-2xl">Cargos del cliente</h2>
+        <p className="text-sm text-muted-foreground">Pickup, handling por kilo, transfer, AWB y, si aplica, el cargo fijo. La factura nueva se llena con estos valores.</p>
+        {clients.map((client) => (
+          <form key={client.id} action={saveClientCharges} className="grid gap-2 border-t border-border pt-3 md:grid-cols-6 md:items-end">
+            <input type="hidden" name="clientId" value={client.id} />
+            <p className="text-sm font-medium md:col-span-6">{client.name}</p>
+            <label className="space-y-1 text-xs">
+              Pickup
+              <select name="pickupMode" defaultValue={client.pickupMode} className="block h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
+                <option value="flat">Fijo</option>
+                <option value="per_kg">Por kg</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs">
+              Pickup $
+              <Input name="pickupFlat" inputMode="decimal" defaultValue={client.pickupFlat} />
+            </label>
+            <label className="space-y-1 text-xs">
+              Handling $/kg
+              <Input name="handlingPerKg" inputMode="decimal" defaultValue={client.handlingPerKg} />
+            </label>
+            <label className="space-y-1 text-xs">
+              Transfer
+              <select name="transferMode" defaultValue={client.transferMode} className="block h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
+                <option value="flat">Fijo</option>
+                <option value="per_kg">Por kg</option>
+              </select>
+            </label>
+            <label className="space-y-1 text-xs">
+              Transfer $
+              <Input name="transferFlat" inputMode="decimal" defaultValue={client.transferFlat} />
+            </label>
+            <label className="space-y-1 text-xs">
+              AWB $
+              <Input name="awbFee" inputMode="decimal" defaultValue={client.awbFee} />
+            </label>
+            <Button type="submit" variant="outline" size="sm">
+              Guardar cargos
+            </Button>
+          </form>
+        ))}
+      </section>
     </div>
   );
 }
