@@ -47,6 +47,10 @@ export type ClientRules = {
   pickupPerKg: number;
   handlingPerKg: number;
   transferPerKg: number;
+  pickupMode?: string;
+  pickupFlat?: number;
+  transferMode?: string;
+  transferFlat?: number;
   chargeBasis: string;
   insuranceCostPct: number;
   insuranceSoldPct: number;
@@ -54,7 +58,7 @@ export type ClientRules = {
   flatSellPerKg: number | null;
 };
 
-export const NO_RULES: ClientRules = { kopeHandlingPct: 10, kopeInCost: true, pickupPerKg: 0, handlingPerKg: 0, transferPerKg: 0, chargeBasis: "chw", insuranceCostPct: 0.35, insuranceSoldPct: 0.5, awbFee: 0, flatSellPerKg: null };
+export const NO_RULES: ClientRules = { kopeHandlingPct: 10, kopeInCost: true, pickupPerKg: 0, handlingPerKg: 0, transferPerKg: 0, pickupMode: "per_kg", pickupFlat: 0, transferMode: "per_kg", transferFlat: 0, chargeBasis: "chw", insuranceCostPct: 0.35, insuranceSoldPct: 0.5, awbFee: 0, flatSellPerKg: null };
 
 export type Minimums = { pickup: number; handling: number; transfer: number };
 
@@ -111,15 +115,17 @@ export function linesFor(input: EngineInput): Lines {
   const kg = basisKg(rules, gross, chw);
   const sellRate = rules.flatSellPerKg ?? input.lane?.sell ?? 0;
   const handlingCost = input.ulds.reduce((sum, uld) => sum + uld.qty * (input.uldHandling[uld.type] ?? 0), 0);
+  const pickupSold = rules.pickupMode === "flat" ? cents(rules.pickupFlat ?? 0) : perKgSold(rules.pickupPerKg, kg, input.minimums.pickup);
+  const transferSold = rules.transferMode === "flat" ? cents(rules.transferFlat ?? 0) : perKgSold(rules.transferPerKg, kg, input.minimums.transfer);
   return {
     airCost: cents(chw * (input.lane?.cost ?? 0)),
     airSold: cents(chw * sellRate),
     pickupCost: cents(input.pickupCost),
-    pickupSold: perKgSold(rules.pickupPerKg, kg, input.minimums.pickup),
+    pickupSold,
     handlingCost: cents(handlingCost),
     handlingSold: perKgSold(rules.handlingPerKg, kg, input.minimums.handling),
     transferCost: cents(input.transferCost),
-    transferSold: perKgSold(rules.transferPerKg, kg, input.minimums.transfer),
+    transferSold,
     kopeHandling: cents((rules.kopeHandlingPct / 100) * chw),
     insuranceCost: cents((rules.insuranceCostPct / 100) * input.cargoValue),
     insuranceSold: cents((rules.insuranceSoldPct / 100) * input.cargoValue),

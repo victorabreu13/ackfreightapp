@@ -123,6 +123,9 @@ export async function createQboInvoice(formData: FormData) {
     where: { agentKey },
     select: { agentKey: true, realmId: true },
   });
+  const shipment = await prisma.acctShipment.findUnique({ where: { guiaId: guia.id }, select: { id: true } });
+  const invoice = shipment ? await prisma.invoice.findUnique({ where: { shipmentId: shipment.id }, include: { lines: { orderBy: { sortOrder: "asc" } } } }) : null;
+  const invoiceLines = (invoice?.lines ?? []).map((line) => ({ product: line.product, description: line.description, qty: line.qty, rate: line.rate, amount: line.amount }));
   const plan = planDraftInvoice({
     agentKey,
     connectionAgentKey: connected?.agentKey ?? null,
@@ -136,6 +139,7 @@ export async function createQboInvoice(formData: FormData) {
     lineRate,
     clientName: linked?.name ?? null,
     qboInvoiceId: guia.qboInvoiceId,
+    lines: invoiceLines,
   });
   if (!plan.ok) back(id, plan.error);
 
@@ -180,6 +184,7 @@ export async function createQboInvoice(formData: FormData) {
         lineRate,
         clientName: linked?.name ?? null,
         qboInvoiceId: null,
+        lines: invoiceLines,
       },
       realmId: access.realmId,
       accessToken: access.accessToken,

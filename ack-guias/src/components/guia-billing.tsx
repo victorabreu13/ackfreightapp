@@ -4,6 +4,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { companyTitle } from "@/lib/guias/qbo";
 import { createQboInvoice, markGuiaInvoiced, saveQboWeight } from "@/server/guia-billing-actions";
+import { pullQuickBooksInvoice, saveGuiaInvoiceLines } from "@/server/qb-import-actions";
+
+export type BillingLine = { product: string; description: string; qty: number; rate: number; amount: number };
 
 function money(value: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
@@ -34,6 +37,8 @@ export function GuiaBilling({
   qboDocNumber,
   qboChargeableWeight = null,
   airlineInvoiceTotal = null,
+  lines = [],
+  invoiceTotal = null,
 }: {
   guiaId: string;
   agentKey: string;
@@ -54,9 +59,12 @@ export function GuiaBilling({
   qboDocNumber: string | null;
   qboChargeableWeight?: number | null;
   airlineInvoiceTotal?: number | null;
+  lines?: BillingLine[];
+  invoiceTotal?: number | null;
 }) {
   const company = companyTitle(agentKey);
-  const estimate = agreedRatePerKg != null && chargeableKg > 0 ? Math.round((chargeableKg * agreedRatePerKg + Number.EPSILON) * 100) / 100 : null;
+  const lineTotal = lines.length ? Math.round(lines.reduce((sum, line) => sum + line.amount, 0) * 100) / 100 : null;
+  const estimate = invoiceTotal ?? lineTotal ?? (agreedRatePerKg != null && chargeableKg > 0 ? Math.round((chargeableKg * agreedRatePerKg + Number.EPSILON) * 100) / 100 : null);
   const qboDone = Boolean(qboInvoiceId && !qboInvoiceId.startsWith("pending:"));
   const qboPending = Boolean(qboInvoiceId?.startsWith("pending:"));
 
@@ -65,7 +73,7 @@ export function GuiaBilling({
       <div>
         <h2 className="font-display text-2xl">Factura {company}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          The agreed rate belongs to {company}. The amount is chargeable kilos times that rate. The air waybill rate is not used.
+          La factura lleva cada cargo: flete, pickup, handling, transfer, AWB, AES y otros. El total tiene que ser el de QuickBooks. La tarifa impresa en la guía no se usa.
         </p>
       </div>
       <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
@@ -82,11 +90,62 @@ export function GuiaBilling({
           <dd className="font-medium">{agreedRatePerKg != null ? `${money(agreedRatePerKg)} / kg` : "No agreed rate"}</dd>
         </div>
         <div>
-          <dt className="text-muted-foreground">Amount</dt>
+          <dt className="text-muted-foreground">Total de la factura</dt>
           <dd className="font-medium">{estimate != null ? money(estimate) : "—"}</dd>
         </div>
       </dl>
       <p className="text-xs text-muted-foreground">{pieces} piezas</p>
+      {canInvoice ? (
+        <form action={saveGuiaInvoiceLines} className="space-y-2">
+          <input type="hidden" name="guiaId" value={guiaId} />
+          <input type="hidden" name="invoiceNo" value={qboDocNumber || invoiceNumber || ""} />
+          <table className="w-full text-left text-sm">
+            <thead className="text-xs uppercase tracking-[0.08em] text-muted-foreground">
+              <tr>
+                <th className="py-1">Cargo</th>
+                <th className="py-1">Descripción</th>
+                <th className="py-1">Cantidad</th>
+                <th className="py-1">Tarifa</th>
+                <th className="py-1 text-right">Importe</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...lines, { product: "", description: "", qty: 1, rate: 0, amount: 0 }, { product: "", description: "", qty: 1, rate: 0, amount: 0 }].map((line, index) => (
+                <tr key={`${line.product}-${index}`}>
+                  <td className="py-1 pr-2">
+                    <Input name="product" defaultValue={line.product} aria-label="Cargo" />
+                  </td>
+                  <td className="py-1 pr-2">
+                    <Input name="description" defaultValue={line.description} aria-label="Descripción" />
+                  </td>
+                  <td className="py-1 pr-2">
+                    <Input name="qty" inputMode="decimal" defaultValue={line.product ? line.qty : ""} aria-label="Cantidad" />
+                  </td>
+                  <td className="py-1 pr-2">
+                    <Input name="rate" inputMode="decimal" defaultValue={line.product ? line.rate : ""} aria-label="Tarifa" />
+                  </td>
+                  <td className="py-1 text-right">{line.product ? money(line.amount) : ""}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Button type="submit" variant="outline">
+            Guardar líneas de la factura
+          </Button>
+        </form>
+      ) : null}
+      {canInvoice ? (
+        <form action={pullQuickBooksInvoice} className="flex flex-wrap items-end gap-2">
+          <input type="hidden" name="guiaId" value={guiaId} />
+          <label className="space-y-1 text-sm">
+            Número de factura QuickBooks
+            <Input name="invoiceNo" defaultValue={qboDocNumber || invoiceNumber || ""} required />
+          </label>
+          <Button type="submit" variant="outline">
+            Traer líneas de QuickBooks
+          </Button>
+        </form>
+      ) : null}
       {canEditRate ? (
         companyClients && companyClients.length > 0 ? (
           <GuiaClientRateForm guiaId={guiaId} clients={companyClients} selectedId={selectedClientId ?? null} />

@@ -72,6 +72,8 @@ export async function loadSummarySources(): Promise<SummarySource[]> {
       qboChargeableWeight: guia?.qboChargeableWeight ?? null,
       qboDocNumber: guia?.qboDocNumber ?? null,
       invoiceAmount: guia?.invoiceAmount ?? invoice?.total ?? null,
+      qbInvoiceTotal: shipment.qbInvoiceTotal,
+      bupCostManual: shipment.bupCostManual,
       clientPaid: shipment.clientPaid,
       splits: shipment.splits.map((split) => ({ id: split.id, payee: split.payee, pct: split.pct, paid: split.paid, house: houses.has(split.payee) })),
     };

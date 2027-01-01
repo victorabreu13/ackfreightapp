@@ -156,7 +156,17 @@ export default async function GuiaDetailPage({
     qboDocNumber: document.qboDocNumber,
     qboChargeableWeight: document.qboChargeableWeight,
     airlineInvoiceTotal: document.airlineInvoiceTotal,
+    lines: [] as Array<{ product: string; description: string; qty: number; rate: number; amount: number }>,
+    invoiceTotal: document.invoiceAmount,
   };
+  if (canInvoiceGuia(user, document.agentKey) && document.status === "issued") {
+    const { materializeShipmentInvoice } = await import("@/lib/guias/qb-invoice-apply");
+    await materializeShipmentInvoice(document.id).catch(() => undefined);
+    const shipment = await prisma.acctShipment.findUnique({ where: { guiaId: document.id }, select: { id: true, qbInvoiceTotal: true } });
+    const invoice = shipment ? await prisma.invoice.findUnique({ where: { shipmentId: shipment.id }, include: { lines: { orderBy: { sortOrder: "asc" } } } }) : null;
+    billing.lines = (invoice?.lines ?? []).map((line) => ({ product: line.product, description: line.description, qty: line.qty, rate: line.rate, amount: line.amount }));
+    billing.invoiceTotal = shipment?.qbInvoiceTotal ?? invoice?.total ?? document.invoiceAmount;
+  }
   if (!canManageGuias(user)) {
     const uploadNotice = one(query, "upload") === "ok" ? "Files saved on the AWB." : one(query, "invoiced") ? "Invoice saved." : one(query, "qbo") ? "Invoice created in QuickBooks." : one(query, "rate") ? "Rate saved." : null;
     return (

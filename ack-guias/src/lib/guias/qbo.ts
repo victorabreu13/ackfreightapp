@@ -146,10 +146,14 @@ export type DraftInvoiceInput = {
   lineRate: number | null;
   clientName: string | null;
   qboInvoiceId: string | null;
+  /** The invoice lines of the AWB. When they are present, QuickBooks gets every line, not only the freight. */
+  lines?: Array<{ product: string; description: string; qty: number; rate: number; amount: number }>;
 };
 
+export type InvoicePlanLine = { product: string; description: string; qty: number; rate: number; amount: number };
+
 export type InvoicePlan =
-  | { ok: true; amount: number; qty: number; unitPrice: number; description: string; customerName: string }
+  | { ok: true; amount: number; qty: number; unitPrice: number; description: string; customerName: string; lines: InvoicePlanLine[] }
   | { ok: false; error: string };
 
 export function planDraftInvoice(input: DraftInvoiceInput): InvoicePlan {
@@ -157,36 +161,50 @@ export function planDraftInvoice(input: DraftInvoiceInput): InvoicePlan {
   if (input.status !== "issued") return { ok: false, error: QBO_NOT_ISSUED };
   if (input.qboInvoiceId && !input.qboInvoiceId.startsWith("pending:")) return { ok: false, error: QBO_DUPLICATE };
   if (!input.clientName?.trim()) return { ok: false, error: QBO_NO_CLIENT };
+  if (input.connectionAgentKey !== input.agentKey) return { ok: false, error: input.connectionAgentKey ? QBO_WRONG_COMPANY : qboNotConnected(input.agentKey) };
+  const lines = (input.lines ?? []).filter((line) => line.amount !== 0);
+  if (lines.length > 0) {
+    const amount = moneyAmount(1, lines.reduce((sum, line) => sum + line.amount, 0));
+    const freight = lines.find((line) => /freight/i.test(line.product)) ?? lines[0];
+    return {
+      ok: true,
+      amount,
+      qty: freight.qty,
+      unitPrice: freight.rate,
+      description: freight.description || invoiceDescription(input),
+      customerName: input.clientName.trim().slice(0, 100),
+      lines,
+    };
+  }
   if (!(input.chargeableKg > 0)) return { ok: false, error: QBO_NO_KG };
   if (input.agreedRatePerKg == null || !(input.agreedRatePerKg > 0)) return { ok: false, error: QBO_NO_RATE };
-  if (input.connectionAgentKey !== input.agentKey) return { ok: false, error: input.connectionAgentKey ? QBO_WRONG_COMPANY : qboNotConnected(input.agentKey) };
+  const amount = moneyAmount(input.chargeableKg, input.agreedRatePerKg);
   return {
     ok: true,
-    amount: moneyAmount(input.chargeableKg, input.agreedRatePerKg),
+    amount,
     qty: input.chargeableKg,
     unitPrice: input.agreedRatePerKg,
     description: invoiceDescription(input),
     customerName: input.clientName.trim().slice(0, 100),
+    lines: [{ product: QBO_ITEM_NAME, description: invoiceDescription(input), qty: input.chargeableKg, rate: input.agreedRatePerKg, amount }],
   };
 }
 
-export function draftInvoiceBody(plan: Extract<InvoicePlan, { ok: true }>, customerId: string, itemId: string) {
+export function draftInvoiceBody(plan: Extract<InvoicePlan, { ok: true }>, customerId: string, itemId: string, itemIds?: Record<string, string>) {
   return {
     CustomerRef: { value: customerId },
     EmailStatus: "NotSet" as const,
     PrivateNote: "Draft created from ACK Freight App. It is not sent by email.",
-    Line: [
-      {
-        Amount: plan.amount,
-        Description: plan.description,
-        DetailType: "SalesItemLineDetail" as const,
-        SalesItemLineDetail: {
-          ItemRef: { value: itemId },
-          Qty: plan.qty,
-          UnitPrice: plan.unitPrice,
-        },
+    Line: plan.lines.map((line) => ({
+      Amount: line.amount,
+      Description: line.description || line.product,
+      DetailType: "SalesItemLineDetail" as const,
+      SalesItemLineDetail: {
+        ItemRef: { value: itemIds?.[line.product] || itemId },
+        Qty: line.qty,
+        UnitPrice: line.rate,
       },
-    ],
+    })),
   };
 }
 
@@ -396,6 +414,55 @@ export async function createQuickBooksDraft(
   } catch (error) {
     const message = error instanceof Error ? error.message : QBO_DOWN;
     if (message === QBO_NO_INCOME || message === QBO_WRONG_COMPANY) return { ok: false, error: message };
+    return { ok: false, error: QBO_DOWN };
+  }
+}
+
+export type QboPulledLine = { product: string; description: string; qty: number; rate: number; amount: number };
+
+export type QboPulledInvoice = { id: string; docNumber: string; total: number; lines: QboPulledLine[] };
+
+/** Reads one QuickBooks invoice by its number, with every sales line. */
+export async function fetchQuickBooksInvoice(
+  input: { docNumber: string; realmId: string; accessToken: string; apiBase?: string },
+  fetchImpl: FetchLike = fetch,
+): Promise<{ ok: true; invoice: QboPulledInvoice } | { ok: false; error: string }> {
+  const base = input.apiBase ?? qboApiBase();
+  const realmId = input.realmId.trim();
+  const docNumber = input.docNumber.trim();
+  if (!realmId || !docNumber) return { ok: false, error: "Type the QuickBooks invoice number." };
+  try {
+    const payload = await qboQuery(
+      {
+        base,
+        realmId,
+        accessToken: input.accessToken,
+        statement: `select * from Invoice where DocNumber = '${escapeQboLiteral(docNumber)}'`,
+      },
+      fetchImpl,
+    );
+    const rows = (payload as { QueryResponse?: { Invoice?: unknown } } | null)?.QueryResponse?.Invoice;
+    const invoice = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
+    if (!invoice?.Id) return { ok: false, error: `QuickBooks has no invoice ${docNumber}.` };
+    const rawLines = Array.isArray(invoice.Line) ? (invoice.Line as Array<Record<string, unknown>>) : [];
+    const lines: QboPulledLine[] = [];
+    for (const line of rawLines) {
+      if (line.DetailType !== "SalesItemLineDetail") continue;
+      const detail = (line.SalesItemLineDetail ?? {}) as { Qty?: number; UnitPrice?: number; ItemRef?: { name?: string } };
+      const amount = typeof line.Amount === "number" ? line.Amount : 0;
+      const qty = typeof detail.Qty === "number" && detail.Qty !== 0 ? detail.Qty : 1;
+      const rate = typeof detail.UnitPrice === "number" ? detail.UnitPrice : amount / qty;
+      lines.push({
+        product: (detail.ItemRef?.name || "OTHER CHARGES").toUpperCase(),
+        description: typeof line.Description === "string" ? line.Description : "",
+        qty,
+        rate,
+        amount,
+      });
+    }
+    const total = typeof invoice.TotalAmt === "number" ? invoice.TotalAmt : lines.reduce((sum, line) => sum + line.amount, 0);
+    return { ok: true, invoice: { id: String(invoice.Id), docNumber: String(invoice.DocNumber || docNumber), total, lines } };
+  } catch {
     return { ok: false, error: QBO_DOWN };
   }
 }

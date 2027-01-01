@@ -74,13 +74,30 @@ export async function saveTripCosts(formData: FormData) {
   const id = text(formData.get("shipmentId"));
   const pickupRaw = text(formData.get("tripPickupCost"));
   const transferRaw = text(formData.get("tripTransferCost"));
+  const airlineRaw = text(formData.get("airlineInvoiceTotal"));
+  const bupRaw = text(formData.get("bupCostManual"));
   const pickup = pickupRaw === "" ? null : Number(pickupRaw.replace(/[$,]/g, ""));
   const transfer = transferRaw === "" ? null : Number(transferRaw.replace(/[$,]/g, ""));
+  const airline = airlineRaw === "" ? null : Number(airlineRaw.replace(/[$,]/g, ""));
+  const bup = bupRaw === "" ? null : Number(bupRaw.replace(/[$,]/g, ""));
   if (pickup != null && (!Number.isFinite(pickup) || pickup < 0)) backTo(formData, "El costo de pickup no es válido.", "error");
   if (transfer != null && (!Number.isFinite(transfer) || transfer < 0)) backTo(formData, "El costo de transfer no es válido.", "error");
-  const shipment = await prisma.acctShipment.findUnique({ where: { id }, select: { id: true } });
+  if (airline != null && (!Number.isFinite(airline) || airline < 0)) backTo(formData, "El costo de aerolínea no es válido.", "error");
+  if (bup != null && (!Number.isFinite(bup) || bup < 0)) backTo(formData, "El costo de BUP no es válido.", "error");
+  const shipment = await prisma.acctShipment.findUnique({ where: { id }, select: { id: true, guiaId: true } });
   if (!shipment) backTo(formData, "No se encontró esa guía.", "error");
-  await prisma.acctShipment.update({ where: { id }, data: { tripPickupCost: pickup, tripTransferCost: transfer } });
+  await prisma.acctShipment.update({
+    where: { id },
+    data: {
+      ...(pickupRaw === "" ? {} : { tripPickupCost: pickup }),
+      ...(transferRaw === "" ? {} : { tripTransferCost: transfer }),
+      ...(airlineRaw === "" ? {} : { airlineInvoiceTotal: airline }),
+      ...(bupRaw === "" ? {} : { bupCostManual: bup }),
+    },
+  });
+  if (shipment.guiaId && airline != null) {
+    await prisma.airWaybillDocument.update({ where: { id: shipment.guiaId }, data: { airlineInvoiceTotal: airline } });
+  }
   revalidatePath("/guias/commissions/resumen");
   backTo(formData, "Costos del viaje guardados.");
 }
@@ -107,7 +124,7 @@ export async function markSummaryPaid(formData: FormData) {
     today(),
   );
   const summary = await loadCommissionSummary(filters);
-  const splitIds = summary.rows.flatMap((row) => row.splitIds);
+  const splitIds = summary.rows.filter((row) => !row.pendingCost).flatMap((row) => row.splitIds);
   if (splitIds.length === 0) backTo(formData, "No hay comisiones pendientes en este resumen.", "error");
   const splits = await prisma.acctSplit.findMany({ where: { id: { in: splitIds }, paid: false }, include: { shipment: { select: { awb: true, id: true } } } });
   const profitOf = new Map(summary.rows.map((row) => [row.shipmentId, row.profit]));

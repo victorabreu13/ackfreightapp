@@ -11,6 +11,7 @@ import { prisma } from "@/lib/db";
 import { shortDate, usd } from "@/lib/guias/acct-format";
 import { commissionOf } from "@/lib/guias/acct-import";
 import { markCommissions, setClientPaid } from "@/server/acct-actions";
+import { pendingCommissionShipments } from "@/lib/guias/commission-pending";
 
 function one(params: Record<string, string | string[] | undefined>, key: string) {
   const value = params[key];
@@ -34,13 +35,14 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
   const person = people.find((item) => item.name === wanted) ?? people[0] ?? null;
 
   // What each person is owed and has been paid, over every month.
-  const every = await prisma.acctSplit.findMany({ where: { payee: { notIn: houses } }, select: { payee: true, pct: true, paid: true, shipment: { select: { profit: true } } } });
+  const every = await prisma.acctSplit.findMany({ where: { payee: { notIn: houses } }, select: { payee: true, pct: true, paid: true, shipmentId: true, shipment: true } });
+  const pendingAll = await pendingCommissionShipments(every.map((split) => split.shipment));
   const totals = new Map<string, { owed: number; paid: number }>();
   for (const split of every) {
     const row = totals.get(split.payee) ?? { owed: 0, paid: 0 };
     const amount = commissionOf(split.shipment.profit, split.pct);
     if (split.paid) row.paid += amount;
-    else row.owed += amount;
+    else if (!pendingAll.has(split.shipmentId)) row.owed += amount;
     totals.set(split.payee, row);
   }
 
@@ -58,7 +60,8 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
     : [];
   const invoices = await prisma.invoice.findMany({ where: { shipmentId: { in: rows.map((split) => split.shipmentId) } }, select: { shipmentId: true, number: true, status: true } });
   const invoiceOf = new Map(invoices.map((invoice) => [invoice.shipmentId, { number: invoice.number, status: invoice.status }]));
-  const shown = rows.reduce((sum, split) => sum + commissionOf(split.shipment.profit, split.pct), 0);
+  const pendingIds = await pendingCommissionShipments(rows.map((split) => split.shipment));
+  const shown = rows.reduce((sum, split) => sum + (pendingIds.has(split.shipmentId) && !split.paid ? 0 : commissionOf(split.shipment.profit, split.pct)), 0);
   const base = (over: Record<string, string>) => `/guias/commissions?${new URLSearchParams({ person: person?.name ?? "", status, ...(clientPaidOnly ? { clientPaid: "1" } : {}), ...over }).toString()}`;
 
   return (
@@ -188,10 +191,10 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                             {split.shipment.clientPaid ? "Paid" : "Open"}
                           </button>
                         </td>
-                        <td className="px-3 py-2 text-right">{usd(split.shipment.profit)}</td>
+                        <td className="px-3 py-2 text-right">{pendingIds.has(split.shipmentId) && !split.paid ? "Pendiente" : usd(split.shipment.profit)}</td>
                         <td className="px-3 py-2 text-right">{split.pct}%</td>
-                        <td className="px-3 py-2 text-right font-medium">{usd(commissionOf(split.shipment.profit, split.pct))}</td>
-                        <td className="px-3 py-2">{split.paid ? "Paid" : "Owed"}</td>
+                        <td className="px-3 py-2 text-right font-medium">{pendingIds.has(split.shipmentId) && !split.paid ? "Pendiente" : usd(commissionOf(split.shipment.profit, split.pct))}</td>
+                        <td className="px-3 py-2">{split.paid ? "Paid" : pendingIds.has(split.shipmentId) ? "Pendiente" : "Owed"}</td>
                       </CommissionRow>
                     ))
                   )}
